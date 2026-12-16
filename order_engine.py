@@ -5,6 +5,8 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from postgrest.exceptions import APIError
+from order_status import (APPROVED, BILLABLE, CANCELLED, CANCELLED_LIKE, COMPLETION_BLOCKED,
+                          FINAL_FOR_APPROVAL, PENDING)
 from sku_data import MOCK_PRICES, ACTIVE_SKUS
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
@@ -738,7 +740,7 @@ def check_pending_orders(client_id: int) -> list:
         sb.schema("sales").from_("orders")
         .select("id, order_no, status, total_amount, created_at")
         .eq("client_id", client_id)
-        .not_.in_("status", ["approved", "invoiced", "rejected", "cancelled", "delivered"])
+        .in_("status", sorted(PENDING))
         .gte("created_at", cutoff)
         .order("created_at", desc=True)
         .execute()
@@ -757,7 +759,7 @@ def cancel_order(order_id: int, user_id: int | None = None, role: str | None = N
         o = order.data[0]
         if o.get("created_by_user_id") != user_id and o.get("salesperson_id") != user_id:
             raise ValueError("Not authorized to cancel this order")
-    if order.data[0]["status"] in ("approved", "invoiced", "delivered", "cancelled", "rejected"):
+    if order.data[0]["status"] in FINAL_FOR_APPROVAL:
         raise ValueError(f"Cannot cancel — order is already {order.data[0]['status']}")
     res = (
         sb.schema("sales").from_("orders")
@@ -778,7 +780,7 @@ def _client_has_unpaid_orders(sb, client_id: int) -> bool:
         sb.schema("sales").from_("orders")
         .select("id")
         .eq("client_id", client_id)
-        .not_.in_("status", ["rejected", "cancelled"])
+        .not_.in_("status", sorted(CANCELLED_LIKE))
         .neq("source", "historical_import")
         .execute()
     )
@@ -1175,8 +1177,8 @@ def mark_payment_received(order_id: int, received_by: int, role: str | None = No
     return res.data[0]
 
 
-_TERMINAL_ORDER_STATUSES = {"approved", "invoiced", "rejected", "cancelled", "delivered"}
-_COMPLETABLE_BLOCKED_STATUSES = {"delivered", "rejected", "cancelled", "hold"}
+_TERMINAL_ORDER_STATUSES = FINAL_FOR_APPROVAL
+_COMPLETABLE_BLOCKED_STATUSES = COMPLETION_BLOCKED
 
 
 def get_order_lines(order_id: int, user_id: int, role: str, region: str = "") -> list:
@@ -1228,9 +1230,7 @@ def mark_order_completed(order_id: int, user_id: int, role: str) -> dict:
     if role not in REGION_HEAD_ROLES and role != "admin":
         if o.get("created_by_user_id") != user_id and o.get("salesperson_id") != user_id:
             raise ValueError("Not authorized to update this order")
-    # Completion (delivery) is independent of invoicing — an order can be invoiced
-    # before or after the goods actually go out, so "invoiced" alone shouldn't
-    # block marking it completed. Only these are truly final.
+    # Completion (delivery) is independent of invoicing. Only these are truly final.
     if o["status"] in _COMPLETABLE_BLOCKED_STATUSES:
         raise ValueError(f"Order is already {o['status']}")
     res = sb.schema("sales").from_("orders").update({"status": "delivered"}).eq("id", order_id).execute()
@@ -1578,7 +1578,7 @@ def approve_order(order_id: int, approved_by: int, role: str | None = None) -> d
         raise ValueError("Order is on hold — release the hold before approving")
     if order.data[0]["status"] in _TERMINAL_ORDER_STATUSES:
         raise ValueError(f"Order is already {order.data[0]['status']}")
-    res = sb.schema("sales").from_("orders").update({"status": "approved"}).eq("id", order_id).execute()
+    res = sb.schema("sales").from_("orders").update({"status": APPROVED}).eq("id", order_id).execute()
     return res.data[0]
 
 
@@ -1591,7 +1591,8 @@ def reject_order(order_id: int, rejected_by: int, role: str | None = None) -> di
     _require_order_in_region(sb, order.data[0], role, "reject this order")
     if order.data[0]["status"] in _TERMINAL_ORDER_STATUSES:
         raise ValueError(f"Order is already {order.data[0]['status']}")
-    res = sb.schema("sales").from_("orders").update({"status": "rejected"}).eq("id", order_id).execute()
+    # A rejected order is simply a cancelled one in the simplified status model.
+    res = sb.schema("sales").from_("orders").update({"status": CANCELLED}).eq("id", order_id).execute()
     return res.data[0]
 
 
@@ -1625,7 +1626,7 @@ def list_clients(role: str | None = None, region: str = "") -> list:
     return clients
 
 
-_DUES_ORDER_STATUSES = {"approved", "invoiced", "delivered"}
+_DUES_ORDER_STATUSES = BILLABLE
 
 
 def _client_region_role(c: dict) -> str:
@@ -2199,7 +2200,7 @@ def list_sku_stock() -> list:
 # of the ledger. The "used" side comes from order_lines on orders that have
 # reached invoiced/delivered status.
 STOCK_REQUEST_CITIES = list(REGION_HEAD_ROLES.values())
-_CITY_USED_ORDER_STATUSES = {"approved", "invoiced", "delivered"}
+_CITY_USED_ORDER_STATUSES = BILLABLE
 
 
 def city_for_stock_request(place: str) -> str:
