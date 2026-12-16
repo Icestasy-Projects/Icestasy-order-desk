@@ -1182,6 +1182,47 @@ def api_bulk_move_clients():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@app.route("/api/admin/clients/import/template")
+@admin_required
+def api_client_import_template():
+    from client_import import build_template_workbook
+    return send_file(build_template_workbook(),
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                     as_attachment=True, download_name="icestasy-client-import-template.xlsx")
+
+
+@app.route("/api/admin/clients/import/preview", methods=["POST"])
+@admin_required
+def api_client_import_preview():
+    """Validate an uploaded .xlsx/.csv and classify each row. Writes nothing."""
+    from client_import import preview_import
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"ok": False, "error": "Choose a file to upload"}), 400
+    try:
+        return jsonify({"ok": True, **preview_import(f.filename, f.read())})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception:
+        app.logger.exception("client import preview failed")
+        return jsonify({"ok": False, "error": "Could not read that file. Use the template and try again."}), 500
+
+
+@app.route("/api/admin/clients/import/commit", methods=["POST"])
+@admin_required
+def api_client_import_commit():
+    """Insert one batch (<= 100 rows) of rows that the preview classified as new."""
+    from client_import import commit_batch
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        return jsonify({"ok": True, **commit_batch(body.get("rows"), registered_by=session["user_id"])})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception:
+        app.logger.exception("client import commit failed")
+        return jsonify({"ok": False, "error": "This batch failed. Nothing was lost: retry it, already-added rows are skipped."}), 500
+
+
 @app.route("/api/admin/clients/bulk-delete", methods=["POST"])
 @admin_required
 def api_bulk_delete_clients():
