@@ -18,7 +18,7 @@ Production URL: **icestasyorders.vercel.app**
 
 ### First Login
 
-1. Your admin creates your account and gives you an email and temporary password (`test@123`)
+1. Your admin creates your account and gives you an email and a one-time temporary password
 2. On first login, you are prompted to set a new password
 3. You land on the Dashboard — what you see depends on your role
 
@@ -292,7 +292,7 @@ Different cities can have different prices for the same SKU. Price lookup order:
 
 1. Go to the **Team** tab → **Add Member**
 2. Fill in: Full name, email, phone, role, region
-3. System creates a login account with default password `test@123`
+3. System creates a login account with a random one-time password (shown once)
 4. Share the email and temporary password
 5. They must change their password on first login
 
