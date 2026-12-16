@@ -18,6 +18,7 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, 
 _LOGO_PATH = os.path.join(os.path.dirname(__file__), "static", "logo1_trimmed.png")
 
 from order_engine import _sb, _require_order_in_region, order_discount_factor, _ist_date_str, is_interstate_supply
+from order_status import BILLABLE
 
 COMPANY = {
     "name": "Icestasy Projects Pvt. Ltd.",
@@ -87,7 +88,7 @@ def _client_ledger(sb, client_id: int, as_of_iso: str) -> dict:
     )
     total_invoiced = sum(
         float(o["total_amount"]) for o in orders
-        if o["status"] in ("approved", "invoiced", "delivered") and o["created_at"] <= as_of_iso
+        if o["status"] in BILLABLE and o["created_at"] <= as_of_iso
     )
     order_ids = [o["id"] for o in orders]
     payments = []
@@ -152,7 +153,7 @@ def build_invoice_pdf(order_id: int, role: str | None = None) -> tuple[io.BytesI
         raise ValueError("Order not found")
     order = order_res.data[0]
     _require_order_in_region(sb, order, role, "download this invoice")
-    if order["status"] not in ("approved", "invoiced", "delivered"):
+    if order["status"] not in BILLABLE:
         raise ValueError("Order must be approved or completed before an invoice can be generated")
 
     client = (

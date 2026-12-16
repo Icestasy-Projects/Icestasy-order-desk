@@ -882,11 +882,13 @@ const STATUS_LABELS = {
   draft: "Order Pending", hold: "On Hold", pending_approval: "In Progress", approved: "Approved",
   in_production: "In Progress", dispatched: "In Progress", delivered: "Completed",
   rejected: "Rejected", cancelled: "Cancelled", invoiced: "Invoiced",
+  confirmed: "Approved", unpaid: "Completed", partially_paid: "Completed", paid: "Completed",
 };
 const STATUS_CLASS = {
   draft: "badge-amber", hold: "badge-red", pending_approval: "badge-blue", approved: "badge-green",
   in_production: "badge-blue", dispatched: "badge-purple", delivered: "badge-green",
   rejected: "badge-red", cancelled: "badge-red", invoiced: "badge-blue",
+  confirmed: "badge-green", unpaid: "badge-green", partially_paid: "badge-green", paid: "badge-green",
 };
 const fmt = n => "₹" + Number(n).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 // Order comments are free text typed by staff — escape before rendering to avoid stored XSS.
@@ -1021,9 +1023,9 @@ function setGrouping(g, btn) {
   renderOrders();
 }
 
-const _TERMINAL_STATUSES = new Set(["approved", "invoiced", "rejected", "cancelled", "delivered"]);
+const _TERMINAL_STATUSES = new Set(["approved", "dispatched", "delivered", "cancelled", "invoiced", "rejected", "confirmed", "in_production", "unpaid", "partially_paid", "paid"]);
 // Completion is independent of invoicing — an invoiced order can still be marked completed.
-const _COMPLETABLE_BLOCKED_STATUSES = new Set(["delivered", "rejected", "cancelled", "hold"]);
+const _COMPLETABLE_BLOCKED_STATUSES = new Set(["delivered", "rejected", "cancelled", "hold", "unpaid", "partially_paid", "paid"]);
 // Sample orders live in their own table with their own id sequence, so a
 // regular and a sample order can share an id — key UI state by kind + id.
 let expandedOrderKey = null;
@@ -1067,7 +1069,7 @@ function orderLinesHtml(key) {
 
 function orderRow(o) {
   const isPending = (o.status === "draft" || o.status === "pending_approval");
-  const isApproved = (o.status === "approved" || o.status === "invoiced");
+  const isApproved = ["approved", "invoiced", "confirmed", "in_production", "dispatched"].includes(o.status);
   const isNotPaid = (o.payment_status !== "received");
   const initialActions = "";
   const holdAction = "";

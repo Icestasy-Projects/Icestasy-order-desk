@@ -22,6 +22,8 @@ STATUS_LABELS = {
     "in_production": "In Progress", "dispatched": "In Progress", "delivered": "Completed",
     "rejected": "Rejected", "cancelled": "Cancelled", "invoiced": "Invoiced",
     "hold": "On Hold",
+    # legacy values still present on old rows (see order_status.LEGACY_TO_CANONICAL)
+    "confirmed": "In Progress", "unpaid": "Completed", "partially_paid": "Completed", "paid": "Completed",
 }
 PAY_LABELS = {
     "received": "Payment Completed", "pending": "Payment Pending", "failed": "Payment Failed",
