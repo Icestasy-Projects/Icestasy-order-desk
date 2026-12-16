@@ -537,7 +537,7 @@ Cities with stock tracking: all cities from `REGION_HEAD_ROLES.values()`.
 - Generated on-demand via `GET /api/dashboard/orders/<id>/invoice`
 - A4 layout using ReportLab
 - Company: Icestasy Projects Pvt. Ltd., GSTIN 27AAECI1609N1ZE
-- UPI: Icestasy@icici (QR code on invoice)
+- Bank and UPI details: stored in `sales.company_settings` (service role only), not in code; UPI QR on invoice
 - Includes: consignee/buyer blocks, HSN-coded line items, CGST/SGST or IGST, running client balance
 - `amount_in_words()`: Indian numbering system (crore/lakh)
 

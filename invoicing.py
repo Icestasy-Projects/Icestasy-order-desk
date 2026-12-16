@@ -3,6 +3,7 @@
 depending on interstate vs intrastate, running client balance, UPI QR)."""
 import io
 import os
+import time
 from datetime import datetime
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
@@ -31,12 +32,30 @@ COMPANY = {
     "state": "Maharashtra",
     "state_code": "27",
     "godown": "Goregaon",
-    "bank_name": "ICICI",
-    "bank_account_no": "021105005270",
-    "ifsc": "ICIC0000211",
-    "branch": "Vile Parle Branch",
-    "upi_id": "Icestasy@icici",
 }
+
+# Bank and UPI details are deliberately NOT in the code (the repo may be public). They live in
+# sales.company_settings (service role only) and are read here, cached briefly.
+BANK_SETTING_KEYS = ("bank_name", "bank_account_no", "ifsc", "branch", "upi_id")
+_BANK_CACHE_SECONDS = 300
+_bank_cache: dict = {"at": 0.0, "value": None}
+
+
+def _bank_details() -> dict:
+    """Bank/UPI details from sales.company_settings. Raises ValueError if any is missing, so an
+    invoice is never printed with blank or wrong payment details."""
+    now = time.time()
+    if _bank_cache["value"] is not None and now - _bank_cache["at"] < _BANK_CACHE_SECONDS:
+        return _bank_cache["value"]
+    rows = (_sb().schema("sales").from_("company_settings")
+            .select("key, value").in_("key", list(BANK_SETTING_KEYS)).execute().data or [])
+    found = {r["key"]: (r["value"] or "").strip() for r in rows}
+    missing = [k for k in BANK_SETTING_KEYS if not found.get(k)]
+    if missing:
+        raise ValueError("Company bank/UPI details are not configured: missing "
+                         + ", ".join(missing) + " in sales.company_settings")
+    _bank_cache.update(at=now, value=found)
+    return found
 
 # ── Amount in words (Indian numbering: crore/lakh/thousand) ─────────────────
 _ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
@@ -128,8 +147,8 @@ def _addr_block(addr: dict | None) -> str:
     return "<br/>".join(p for p in [line1, city_state] if p)
 
 
-def _upi_qr_image(amount: float, order_no: str) -> Image:
-    uri = (f"upi://pay?pa={COMPANY['upi_id']}&pn={quote(COMPANY['name'])}"
+def _upi_qr_image(amount: float, order_no: str, upi_id: str) -> Image:
+    uri = (f"upi://pay?pa={upi_id}&pn={quote(COMPANY['name'])}"
            f"&am={amount:.2f}&cu=INR&tn={quote('Invoice ' + order_no)}")
     qr = qrcode.QRCode(box_size=4, border=1)
     qr.add_data(uri)
@@ -318,7 +337,8 @@ def build_invoice_pdf(order_id: int, role: str | None = None) -> tuple[io.BytesI
                                            ("TOPPADDING", (0, 0), (-1, -1), 5),
                                            ("LEFTPADDING", (0, 0), (-1, -1), 6)])))
 
-    qr_img = _upi_qr_image(grand_total, order["order_no"])
+    bank = _bank_details()
+    qr_img = _upi_qr_image(grand_total, order["order_no"], bank["upi_id"])
     last_pay_line = (
         f"Last Payment Date : <b>{_parse_ts(ledger['last_payment_date']).strftime('%d-%b-%y')}</b><br/>"
         f"Last Payment Amount : <b>{ledger['last_payment_amount']:,.2f} Cr</b><br/>"
@@ -333,9 +353,9 @@ def build_invoice_pdf(order_id: int, role: str | None = None) -> tuple[io.BytesI
     ]
     footer = Table([[
         Paragraph(f"MSME : <b>{COMPANY['msme']}</b><br/><br/><b>Bank Details</b><br/>"
-                  f"Bank Name : {COMPANY['bank_name']} AC : {COMPANY['bank_account_no']}<br/>"
-                  f"IFSC Code : {COMPANY['ifsc']}<br/>Branch : {COMPANY['branch']}<br/>"
-                  f"UPI Id : {COMPANY['upi_id']}", styles["small"]),
+                  f"Bank Name : {bank['bank_name']} AC : {bank['bank_account_no']}<br/>"
+                  f"IFSC Code : {bank['ifsc']}<br/>Branch : {bank['branch']}<br/>"
+                  f"UPI Id : {bank['upi_id']}", styles["small"]),
         scan_pay_cell,
         Paragraph(f"{last_pay_line}Current Balance : <b>{abs(ledger['balance']):,.2f} {balance_word}</b><br/>"
                   f"Total Payable : <b>{grand_total:,.2f} Dr</b>", styles["small"]),
