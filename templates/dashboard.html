@@ -2071,7 +2071,7 @@ function showAddTeamForm() {
       <input id="tmPhone" class="search-input mt8" placeholder="Phone (optional)">
       <select id="tmRole" class="search-input mt8" onchange="syncRegionForRole('tmRole','tmRegion')">${roleOptionsHtml("salesperson")}</select>
       <select id="tmRegion" class="search-input mt8">${regionOptionsHtml(null)}</select>
-      <div class="opt-muted mt8">They'll log in with the default password <strong>test@123</strong> and must change it on first login.</div>
+      <div class="opt-muted mt8">A random one-time password is generated and shown once after you add them. They must change it on first login.</div>
       <div id="tmError" class="opt-error mt8"></div>
       <div class="btn-group mt8">
         <button id="tmSubmitBtn" class="btn-primary" onclick="submitTeamMember()">Add Sales Person</button>
@@ -2117,7 +2117,7 @@ async function submitTeamMember() {
     cancelAddTeamForm();
     loadTeam();
     if (res.member) {
-      alert(`${res.member.full_name}'s account is ready.\n\nThey'll log in with the default password test@123 and must change it on first login.`);
+      alert(`${res.member.full_name}'s account is ready.\n\nEmail: ${res.member.email}\nOne-time password: ${res.member.temp_password}\n\nCopy it now - it is not shown again. They must change it on first login.`);
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Add Sales Person"; }
@@ -2211,7 +2211,7 @@ async function resetTeamMemberPassword(staffId) {
     else alert(res.error || "Could not reset password");
     return;
   }
-  alert(`${res.full_name}'s password has been reset to test@123. They'll be asked to set their own password on next login.`);
+  alert(`${res.full_name}'s password has been reset.\n\nOne-time password: ${res.temp_password}\n\nCopy it now - it is not shown again. They'll be asked to set their own password on next login.`);
 }
 
 async function deleteTeamMember(staffId) {

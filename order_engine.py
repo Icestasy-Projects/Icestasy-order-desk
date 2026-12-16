@@ -10,10 +10,13 @@ from sku_data import MOCK_PRICES, ACTIVE_SKUS
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 
 
-def _generate_temp_password() -> str:
-    """Default password for new accounts. The account must change it on first
-    login (must_change_password)."""
-    return "test@123"
+_TEMP_PW_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"  # no 0/O/1/l/I
+
+
+def _generate_temp_password(length: int = 12) -> str:
+    """Random one-time password for new or reset accounts. Shown once to the admin; the
+    account must change it on first login (must_change_password)."""
+    return "".join(secrets.choice(_TEMP_PW_ALPHABET) for _ in range(length))
 
 _PAGE_SIZE = 1000  # PostgREST's default max rows per request — must page past it explicitly.
 
