@@ -326,3 +326,11 @@ Different cities can have different prices for the same SKU. Price lookup order:
 - **Operational questions** (pricing, client setup, approvals): Contact the admin or your regional head
 
 > **Reference:** This guide covers day-to-day operations. For technical system details, deployment, and database documentation, see the companion Technical Handover document.
+
+### Importing clients in bulk (admins)
+
+1. Clients tab -> **Import Clients** -> **Download template**, fill one client per row (Business Name and Phone are required; address is optional but all-or-nothing).
+2. Upload the file and press **Check file**. You see how many rows are new, duplicates or have errors. Nothing is added yet.
+3. Press **Import**. Rows are added in batches of 50 with a progress count. Duplicates (same phone, name, GSTIN or FSSAI) are skipped, never overwritten.
+4. If anything is skipped or fails, **Download report** gives a CSV with the row number and reason. If the connection drops, upload the same file again: clients already added are skipped.
+5. Limits: 2,000 rows and 2 MB per file. Client Type must be HoReCa or Distributor.

@@ -367,6 +367,7 @@
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
             Download List
           </button>
+          <button type="button" class="btn-option btn-sm" onclick="openClientImport()">Import Clients</button>
         </div>
         <div class="tab-bar-flat mt8" id="clientGstFilterTabs"></div>
         <div id="addClientFormBox"></div>
@@ -611,6 +612,29 @@
     Download
   </button>
   <button type="button" class="btn-ghost" style="width:100%;margin-top:6px" onclick="closeReportModal()">Cancel</button>
+</div>
+
+<div class="modal-backdrop" id="ciBackdrop" onclick="closeClientImport()"></div>
+<div class="modal-box" id="ciModal" style="width:min(640px, calc(100vw - 24px)); max-height:86vh; overflow:auto;">
+  <div class="modal-title">Import Clients</div>
+  <div id="ciStepPick">
+    <div class="opt-muted">Upload an Excel (.xlsx) or CSV file. You get a preview first; nothing is added until you confirm. Duplicates (same phone, name, GSTIN or FSSAI) are skipped, never overwritten.</div>
+    <div class="mt8"><a href="/api/admin/clients/import/template" class="btn-option btn-sm" style="text-decoration:none">Download template</a></div>
+    <input type="file" id="ciFile" accept=".xlsx,.csv" class="rpt-input mt8">
+    <div id="ciError" class="opt-error"></div>
+    <button type="button" class="btn-primary" id="ciPreviewBtn" onclick="previewClientImport()">Check file</button>
+  </div>
+  <div id="ciStepPreview" class="hidden">
+    <div id="ciSummary"></div>
+    <div id="ciProblems" style="max-height:260px; overflow:auto; margin-top:8px"></div>
+    <div id="ciProgress" class="opt-muted mt8"></div>
+    <button type="button" class="btn-primary mt8" id="ciRunBtn" onclick="runClientImport()">Import</button>
+  </div>
+  <div id="ciStepDone" class="hidden">
+    <div id="ciDoneSummary"></div>
+    <button type="button" class="btn-option btn-sm mt8 hidden" id="ciReportBtn" onclick="downloadImportReport()">Download report of skipped / failed rows</button>
+  </div>
+  <button type="button" class="btn-ghost" style="width:100%;margin-top:8px" id="ciCloseBtn" onclick="closeClientImport()">Close</button>
 </div>
 
 <script>
@@ -1314,6 +1338,113 @@ let expandedClientPlace = null;
 let expandedClientROI = false;
 let expandedClientState = null;
 const selectedClients = new Set();
+
+// ── Bulk client import (preview first, then import in batches) ─────────────
+let _ci = { rows: [], report: [], running: false, cancel: false };
+
+function openClientImport() {
+  _ci = { rows: [], report: [], running: false, cancel: false };
+  document.getElementById("ciFile").value = "";
+  document.getElementById("ciError").textContent = "";
+  ["ciStepPreview", "ciStepDone"].forEach(id => document.getElementById(id).classList.add("hidden"));
+  document.getElementById("ciStepPick").classList.remove("hidden");
+  document.getElementById("ciPreviewBtn").disabled = false;
+  document.getElementById("ciBackdrop").classList.add("open");
+  document.getElementById("ciModal").classList.add("open");
+}
+function closeClientImport() {
+  if (_ci.running && !confirm("An import is running. Stop after the current batch and close?")) return;
+  _ci.cancel = true;
+  document.getElementById("ciBackdrop").classList.remove("open");
+  document.getElementById("ciModal").classList.remove("open");
+  if (_ci.created) loadClients();
+}
+
+async function previewClientImport() {
+  const err = document.getElementById("ciError");
+  const f = document.getElementById("ciFile").files[0];
+  err.textContent = "";
+  if (!f) { err.textContent = "Choose a file first."; return; }
+  const btn = document.getElementById("ciPreviewBtn");
+  btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    const fd = new FormData(); fd.append("file", f);
+    const res = await fetch("/api/admin/clients/import/preview", {method: "POST", body: fd}).then(r => r.json());
+    if (!res.ok) { err.textContent = res.error || "Could not read the file."; return; }
+    _ci.rows = res.rows.filter(r => r.status === "new").map(r => ({row: r.row, data: r.data}));
+    _ci.batch = res.batch_size || 50;
+    _ci.report = res.rows.filter(r => r.status !== "new")
+      .map(r => ({row: r.row, name: r.name, status: r.status, reason: r.reasons.join("; ")}));
+    const problems = res.rows.filter(r => r.status !== "new");
+    document.getElementById("ciSummary").innerHTML =
+      `<div><b>${res.total}</b> rows: <b style="color:var(--green)">${res.new} new</b>, ` +
+      `<b>${res.duplicate}</b> duplicates (will be skipped), <b style="color:var(--red)">${res.invalid}</b> with errors (will be skipped).</div>`;
+    document.getElementById("ciProblems").innerHTML = problems.length
+      ? `<table style="width:100%;font-size:12.5px"><thead><tr><th align="left">Row</th><th align="left">Client</th><th align="left">Why skipped</th></tr></thead><tbody>` +
+        problems.slice(0, 200).map(r => `<tr><td>${r.row}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.reasons.join("; "))}</td></tr>`).join("") +
+        `</tbody></table>` + (problems.length > 200 ? `<div class="opt-muted">…and ${problems.length - 200} more (all are in the report you can download after importing).</div>` : "")
+      : "";
+    const runBtn = document.getElementById("ciRunBtn");
+    runBtn.textContent = _ci.rows.length ? `Import ${_ci.rows.length} new client${_ci.rows.length === 1 ? "" : "s"}` : "Nothing to import";
+    runBtn.disabled = !_ci.rows.length;
+    document.getElementById("ciProgress").textContent = "";
+    document.getElementById("ciStepPick").classList.add("hidden");
+    document.getElementById("ciStepPreview").classList.remove("hidden");
+  } catch (e) {
+    err.textContent = "Could not upload the file. Check your connection and try again.";
+  } finally {
+    btn.disabled = false; btn.textContent = "Check file";
+  }
+}
+
+async function runClientImport() {
+  if (_ci.running || !_ci.rows.length) return;
+  _ci.running = true; _ci.cancel = false; _ci.created = 0;
+  const runBtn = document.getElementById("ciRunBtn");
+  runBtn.disabled = true;
+  const prog = document.getElementById("ciProgress");
+  const total = _ci.rows.length, size = _ci.batch;
+  let done = 0, stopped = "";
+  for (let i = 0; i < total && !_ci.cancel; i += size) {
+    const chunk = _ci.rows.slice(i, i + size);
+    prog.textContent = `Importing… ${done} of ${total}`;
+    let res = null;
+    for (let attempt = 1; attempt <= 3 && !res; attempt++) {   // a retry is safe: already-added rows come back as skipped
+      try {
+        const r = await fetch("/api/admin/clients/import/commit", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({rows: chunk}),
+        }).then(x => x.json());
+        if (r.ok) res = r; else if (attempt === 3) stopped = r.error || "A batch failed.";
+      } catch (e) { if (attempt === 3) stopped = "Connection lost."; }
+      if (!res && attempt < 3) await new Promise(ok => setTimeout(ok, 1000 * attempt));
+    }
+    if (!res) break;
+    _ci.created += res.created;
+    res.results.filter(x => x.status !== "created" || x.reason).forEach(x => _ci.report.push(x));
+    done += chunk.length;
+  }
+  _ci.running = false;
+  const skipped = _ci.report.length;
+  const left = total - done;
+  document.getElementById("ciStepPreview").classList.add("hidden");
+  document.getElementById("ciStepDone").classList.remove("hidden");
+  document.getElementById("ciDoneSummary").innerHTML =
+    `<div><b style="color:var(--green)">${_ci.created} clients added.</b> ${skipped} row${skipped === 1 ? "" : "s"} skipped or flagged.</div>` +
+    (left > 0 ? `<div class="opt-error mt8">Stopped early${stopped ? ": " + escapeHtml(stopped) : ""}. ${left} rows were not processed. Upload the same file again: clients already added are skipped.</div>` : "");
+  document.getElementById("ciReportBtn").classList.toggle("hidden", !skipped);
+  loadClients();
+}
+
+function downloadImportReport() {
+  const q = v => `"${String(v ?? "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
+  const lines = ["Row,Client,Status,Reason", ..._ci.report.sort((a, b) => a.row - b.row)
+    .map(r => [r.row, q(r.name), r.status, q(r.reason)].join(","))];
+  const blob = new Blob([lines.join("\n")], {type: "text/csv"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "client-import-report.csv"; a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 function downloadClientList() {
   window.location = "/api/clients/export";
