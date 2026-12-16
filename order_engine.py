@@ -1,6 +1,7 @@
 import os
 import re
 import secrets
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from postgrest.exceptions import APIError
@@ -825,11 +826,58 @@ def release_hold(order_id: int) -> dict:
     return res.data[0]
 
 
-def create_order(client_id, payment_mode, lines, user_id, billing_address_id=None, shipping_address_id=None, notes=None, collateral=None, discount_pct=0.0, consignee_name=None):
+def _existing_order_result(sb, order_row: dict) -> dict:
+    """Rebuild create_order's response for an order that already exists (a retry)."""
+    lines = (sb.schema("sales").from_("order_lines")
+             .select("quantity, unit_price, line_total, skus(sku_code, flavours(name), pack_formats(name))")
+             .eq("order_id", order_row["id"]).eq("status", "active").execute().data or [])
+    coll = (sb.schema("sales").from_("order_collateral")
+            .select("collateral_type, quantity, notes").eq("order_id", order_row["id"]).execute().data or [])
+    out_lines = []
+    for l in lines:
+        sku = l.get("skus") or {}
+        out_lines.append({
+            "sku_code": sku.get("sku_code"),
+            "flavour_name": (sku.get("flavours") or {}).get("name"),
+            "format_name": (sku.get("pack_formats") or {}).get("name"),
+            "quantity": float(l["quantity"]), "unit_price": float(l["unit_price"]),
+            "line_total": float(l["line_total"]),
+        })
+    total = float(order_row.get("total_amount") or 0)
+    discount = float(order_row.get("discount_amount") or 0)
+    return {**order_row, "subtotal": float(order_row.get("subtotal_amount") or 0),
+            "discount": discount, "total": total, "discount_pct": 0.0,
+            "lines": out_lines,
+            "collateral": [{"type": c["collateral_type"], "quantity": c["quantity"], "notes": c.get("notes")}
+                           for c in coll],
+            "duplicate": True}
+
+
+def _find_order_by_request_id(sb, client_request_id: str):
+    res = (sb.schema("sales").from_("orders").select("*")
+           .eq("client_request_id", client_request_id).limit(1).execute())
+    return res.data[0] if res.data else None
+
+
+def create_order(client_id, payment_mode, lines, user_id, billing_address_id=None, shipping_address_id=None, notes=None, collateral=None, discount_pct=0.0, consignee_name=None, client_request_id=None):
+    """Create an order. `client_request_id` (a UUID the browser makes per attempt) makes this
+    idempotent: a retry after a dropped connection returns the original order instead of
+    creating a second one that would be billed twice."""
     sb = _sb()
     payment_mode = payment_mode or "advance"
     if not lines:
         raise ValueError("At least one order line is required")
+
+    if client_request_id:
+        try:
+            uuid.UUID(str(client_request_id))
+        except ValueError:
+            raise ValueError("client_request_id must be a UUID")
+        existing = _find_order_by_request_id(sb, client_request_id)
+        if existing:
+            if existing.get("client_id") != client_id:
+                raise ValueError("client_request_id was already used for a different order")
+            return _existing_order_result(sb, existing)
 
     # The shipping address decides which region owns the order
     # (_order_region_role), so it must also decide the order-number code and
@@ -900,7 +948,17 @@ def create_order(client_id, payment_mode, lines, user_id, billing_address_id=Non
         line_totals[-1] = round(line_totals[-1] + residue, 2)
         line_discs[-1] = round(line_discs[-1] - residue, 2)
 
-    order_res = sb.schema("sales").from_("orders").insert(order_row).execute()
+    if client_request_id:
+        order_row["client_request_id"] = str(client_request_id)
+    try:
+        order_res = sb.schema("sales").from_("orders").insert(order_row).execute()
+    except Exception as e:
+        # Two simultaneous attempts with the same id: the unique index lets one win.
+        if client_request_id and ("client_request_id" in str(e) or "23505" in str(e)):
+            existing = _find_order_by_request_id(sb, client_request_id)
+            if existing:
+                return _existing_order_result(sb, existing)
+        raise
     order_id = order_res.data[0]["id"]
     try:
         line_rows = [{
