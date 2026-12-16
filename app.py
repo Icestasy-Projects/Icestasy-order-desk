@@ -538,19 +538,21 @@ def api_orders():
             collateral=body.get("collateral"),
             discount_pct=discount_pct,
             consignee_name=body.get("consignee_name"),
+            client_request_id=body.get("client_request_id"),
         )
-        try:
-            from google_form_sync import submit_order_to_google_form
-            client_info = get_client_for_form(body["client_id"])
-            submit_order_to_google_form(
-                city=client_info.get("city", ""),
-                client_name=client_info.get("business_name", ""),
-                contact_name=client_info.get("contact_name", ""),
-                area="",
-                lines=order.get("lines", []),
-            )
-        except Exception:
-            pass
+        if not order.get("duplicate"):   # a retry must not push a second Google Form row
+            try:
+                from google_form_sync import submit_order_to_google_form
+                client_info = get_client_for_form(body["client_id"])
+                submit_order_to_google_form(
+                    city=client_info.get("city", ""),
+                    client_name=client_info.get("business_name", ""),
+                    contact_name=client_info.get("contact_name", ""),
+                    area="",
+                    lines=order.get("lines", []),
+                )
+            except Exception:
+                pass
         return jsonify({"ok": True, "order": order})
     except (ValueError, KeyError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Invalid order: {e}"}), 400

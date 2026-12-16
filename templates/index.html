@@ -1557,6 +1557,24 @@ async function submitSplitOrders(stock) {
   renderDoneOrders(orders, "Order Split");
 }
 
+const REQ_IDS_KEY = "icestasy_order_request_ids";
+function _newUuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16);
+  });
+}
+function _loadReqIds() { try { return JSON.parse(sessionStorage.getItem(REQ_IDS_KEY) || "{}"); } catch (e) { return {}; } }
+function requestIdFor(key) {
+  const m = _loadReqIds();
+  if (!m[key]) { m[key] = _newUuid(); try { sessionStorage.setItem(REQ_IDS_KEY, JSON.stringify(m)); } catch (e) {} }
+  return m[key];
+}
+function forgetRequestId(key) {
+  const m = _loadReqIds(); delete m[key];
+  try { sessionStorage.setItem(REQ_IDS_KEY, JSON.stringify(m)); } catch (e) {}
+}
+
 async function submitOrderWithOptions(options) {
   const btn = document.querySelector("#step-confirm .btn-green");
   btn.disabled = true; btn.textContent = "Placing…";
@@ -1599,10 +1617,24 @@ async function submitOrderWithOptions(options) {
         collateral: options.collateral !== undefined ? options.collateral : state.collateral,
         discount_pct: 0, notes: notes || null };
 
-  const res = await fetch(orderEndpoint, {
-    method: "POST", headers: {"Content-Type":"application/json"},
-    body: JSON.stringify(orderPayload),
-  }).then(r => r.json());
+  // One request id per distinct order attempt. If the connection drops and the user taps
+  // Place Order again with the same cart, the same id is re-sent and the server returns the
+  // original order instead of creating a duplicate. Sample orders are not covered.
+  const attemptKey = isSampleOrder ? null : JSON.stringify(orderPayload);
+  if (attemptKey) orderPayload.client_request_id = requestIdFor(attemptKey);
+
+  let res;
+  try {
+    const resp = await fetch(orderEndpoint, {
+      method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(orderPayload),
+    });
+    res = await resp.json();
+  } catch (err) {
+    res = {ok: false, error: "Connection lost. Your order may or may not have been placed. " +
+                             "Tap Place Order again: it will not create a duplicate."};
+  }
+  if (attemptKey && res.ok) forgetRequestId(attemptKey);
 
   btn.disabled = false; btn.innerHTML = `${icon("check")} Confirm &amp; Place Order`;
 
