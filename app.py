@@ -49,7 +49,10 @@ if not app.secret_key:
 app.config["SESSION_COOKIE_SECURE"] = True
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+# Absolute login lifetime: one working day plus margin. The cookie expires after this long AND
+# the server rejects sessions older than this even if the cookie is somehow still presented.
+SESSION_MAX_HOURS = 18
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=SESSION_MAX_HOURS)
 
 PUBLIC_ENDPOINTS = {"login", "static"}
 PASSWORD_CHANGE_ENDPOINTS = {"login", "static", "change_password", "logout"}
@@ -76,7 +79,7 @@ def _auth_client():
     return create_client(url, key)
 
 
-# Role/region/active flag are cached in a 30-day cookie session, so re-read
+# Role/region/active flag are cached in the cookie session, so re-read
 # the staff row every few minutes: a deactivated or demoted user must lose
 # access promptly, not when their cookie expires.
 SESSION_REVALIDATE_SECONDS = 300
@@ -84,6 +87,10 @@ SESSION_REVALIDATE_SECONDS = 300
 
 def _session_still_valid() -> bool:
     now = time.time()
+    # Absolute expiry (not sliding): sessions without login_at (issued before this check
+    # existed) count as expired, so everyone signs in once after deploy.
+    if now - session.get("login_at", 0) > SESSION_MAX_HOURS * 3600:
+        return False
     if now - session.get("revalidated_at", 0) < SESSION_REVALIDATE_SECONDS:
         return True
     try:
@@ -199,6 +206,7 @@ def login():
         if not staff or not staff["is_active"]:
             return redirect(url_for("login", error="Your account is not registered as staff. Contact your Head of Sales."))
         session.permanent = True
+        session["login_at"] = time.time()
         session["user_email"] = result.user.email
         session["user_id"] = staff["id"]
         session["role"] = staff["role"]
