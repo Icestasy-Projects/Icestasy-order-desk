@@ -6,6 +6,9 @@ from datetime import date, datetime, timedelta, timezone
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from decimal import Decimal
+
+from gst_calc import D, compute_order_tax
 from order_engine import _ist_date_str, _today_ist, is_interstate_supply
 
 BRAND_FILL = PatternFill(start_color="1D4ED8", end_color="1D4ED8", fill_type="solid")
@@ -215,13 +218,13 @@ def _write_orders_sheet(ws, orders: list, subtitle_text: str):
         cell.alignment = Alignment(horizontal="center")
 
     row = header_row + 1
-    total_qty = 0.0
-    total_taxable = 0.0
-    total_cgst = 0.0
-    total_sgst = 0.0
-    total_igst = 0.0
-    total_round_off = 0.0
-    total_grand = 0.0
+    total_qty = Decimal("0")
+    total_taxable = Decimal("0")
+    total_cgst = Decimal("0")
+    total_sgst = Decimal("0")
+    total_igst = Decimal("0")
+    total_round_off = Decimal("0")
+    total_grand = Decimal("0")
 
     for o in orders:
         order_id = o.get("id") or ""
@@ -237,41 +240,27 @@ def _write_orders_sheet(ws, orders: list, subtitle_text: str):
 
         lines = o.get("lines") or []
         if not lines:
-            values = [voucher_type, order_id, order_date, client, consignee, "", "", "", "",
-                      "", "", "", "", "", "", "", "", godown, sales_ledger, "", "", ""]
-            for col, val in enumerate(values, start=1):
-                ws.cell(row=row, column=col, value=val)
-            row += 1
+            # An order with no lines is not a voucher: Tally would see a header with no
+            # items and no Total. Leave it out of the file.
             continue
 
-        order_taxable = 0.0
-        order_cgst = 0.0
-        order_sgst = 0.0
-        order_igst = 0.0
+        # Tax is computed per rate bucket with exact half-up Decimal rounding.
+        # Raises UnsupportedGstRate if any line is not 5%: the voucher layout is 5% only.
+        tax = compute_order_tax(lines, is_interstate)
 
         line_rows_start = row
-        for ln in lines:
-            qty = ln.get("quantity", 0) or 0
-            rate = ln.get("unit_price", 0) or 0
-            taxable = ln.get("line_total", 0) or 0
-            gst_rate = ln.get("gst_rate", 5.0)
-
+        for ln, lt in zip(lines, tax["lines"]):
+            qty = D(ln.get("quantity"))
+            rate = D(ln.get("unit_price"))
+            taxable = lt["taxable"]
+            half_rate = lt["rate"] / 2
             if is_interstate:
-                cgst_pct = 0.0
-                cgst_amt = 0.0
-                sgst_pct = 0.0
-                sgst_amt = 0.0
-                igst_pct = gst_rate
-                igst_amt = round(taxable * gst_rate / 100, 2)
+                cgst_pct = sgst_pct = Decimal("0")
+                igst_pct = lt["rate"]
             else:
-                half_rate = gst_rate / 2
-                half_amt = round(taxable * half_rate / 100, 2)
-                cgst_pct = half_rate
-                cgst_amt = half_amt
-                sgst_pct = half_rate
-                sgst_amt = half_amt
-                igst_pct = 0.0
-                igst_amt = 0.0
+                cgst_pct = sgst_pct = half_rate
+                igst_pct = Decimal("0")
+            cgst_amt, sgst_amt, igst_amt = lt["cgst"], lt["sgst"], lt["igst"]
 
             product_info = ln.get("flavour_name") or ""
             product_info = product_info.replace("(FD)", "(Frozen Dessert)")
@@ -298,17 +287,13 @@ def _write_orders_sheet(ws, orders: list, subtitle_text: str):
                     cell.number_format = "0.0"
 
             total_qty += qty
-            order_taxable += taxable
-            order_cgst += cgst_amt
-            order_sgst += sgst_amt
-            order_igst += igst_amt
             row += 1
 
-        raw_order_total = order_taxable + order_cgst + order_sgst + order_igst
-        order_grand = round(raw_order_total)
-        order_round_off = round(order_grand - raw_order_total, 2)
+        order_taxable, order_cgst = tax["taxable"], tax["cgst"]
+        order_sgst, order_igst = tax["sgst"], tax["igst"]
+        order_grand, order_round_off = tax["grand_total"], tax["round_off"]
 
-        if order_round_off != 0.0:
+        if order_round_off != 0:
             ro_cell = ws.cell(row=line_rows_start, column=16, value=order_round_off)
             ro_cell.number_format = "#,##0.00"
 

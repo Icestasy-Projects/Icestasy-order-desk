@@ -681,8 +681,13 @@ def api_dashboard_export():
         ship_info = shipping_by_order.get(o["id"], {})
         o["shipping_state"] = ship_info.get("state", "")
         o["consignee_name"] = ship_info.get("consignee_name", "")
-    buf = build_orders_workbook(orders, role_label=role_label, full_name=full_name,
-                                 report_type=report_type, date_from=date_from, date_to=date_to)
+    from gst_calc import UnsupportedGstRate
+    try:
+        buf = build_orders_workbook(orders, role_label=role_label, full_name=full_name,
+                                     report_type=report_type, date_from=date_from, date_to=date_to)
+    except UnsupportedGstRate as e:
+        # Refuse rather than write a voucher the Tally layout cannot book correctly.
+        return jsonify({"ok": False, "error": f"Export blocked: {e} Fix the SKU's GST rate or contact accounts."}), 422
     city_tag = f"-{city_filter}" if city_filter else ""
     filename = f"icestasy-orders-{report_type}{city_tag}-{date.today().isoformat()}.xlsx"
     return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
