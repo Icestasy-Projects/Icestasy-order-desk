@@ -178,7 +178,7 @@ Click the invoice icon on any approved/invoiced order. The invoice includes:
 | GSTIN | 27AAECI1609N1ZE |
 | Line items | HSN-coded with quantities and prices |
 | Tax | CGST + SGST (within Maharashtra) or IGST (interstate) |
-| Payment | UPI QR code (Icestasy@icici) |
+| Payment | UPI QR code (UPI ID is kept in the company settings) |
 | Balance | Running client balance / previous dues |
 | Amount in words | Indian numbering (lakhs, crores) |
 
