@@ -3,6 +3,7 @@ import re
 import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from postgrest.exceptions import APIError
 from order_status import (APPROVED, BILLABLE, CANCELLED, CANCELLED_LIKE, COMPLETION_BLOCKED,
@@ -1189,9 +1190,13 @@ def mark_payment_received(order_id: int, received_by: int, role: str | None = No
                .eq("order_id", order_id).eq("status", "received").limit(1).execute())
     if already.data:
         raise ValueError("Payment already recorded for this order")
+    # What the client actually owes is the invoice less any credit notes issued against it.
+    due = round(float(order.data[0]["total_amount"]) - credit_totals_by_order([order_id]).get(order_id, 0.0), 2)
+    if due <= 0:
+        raise ValueError("Credit notes already cover this order — nothing left to collect")
     row = {
         "order_id": order_id, "payment_type": "full",
-        "amount": order.data[0]["total_amount"],
+        "amount": due,
         "status": "received", "received_by": received_by,
         "received_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -1697,12 +1702,18 @@ def client_dues(role: str | None = None, region: str = "") -> list:
         if received_at and received_at > last_payment_by_client.get(cid, ""):
             last_payment_by_client[cid] = received_at
 
+    credit_by_client = {}
+    for oid, amt in credit_totals_by_order().items():
+        cid = order_client.get(oid)
+        if cid is not None:
+            credit_by_client[cid] = credit_by_client.get(cid, 0.0) + amt
+
     dues = []
     for c in clients:
         cid = c["id"]
         if role in REGION_HEAD_ROLES and _client_region_role(c) != role:
             continue
-        balance = invoiced_by_client.get(cid, 0.0) - paid_by_client.get(cid, 0.0)
+        balance = invoiced_by_client.get(cid, 0.0) - paid_by_client.get(cid, 0.0) - credit_by_client.get(cid, 0.0)
         if balance <= 0.01:
             continue
         addrs = c.get("addresses") or []
@@ -1755,13 +1766,15 @@ def client_due_detail(client_id: int, role: str | None = None) -> dict:
         ):
             paid_by_order[p["order_id"]] = paid_by_order.get(p["order_id"], 0.0) + float(p["amount"])
 
+    credit_by_order = credit_totals_by_order(order_ids) if order_ids else {}
     rows = []
     for o in orders:
         total = float(o["total_amount"])
         paid = round(paid_by_order.get(o["id"], 0.0), 2)
+        credit = round(credit_by_order.get(o["id"], 0.0), 2)
         rows.append({
             "order_no": o["order_no"], "date": o["created_at"], "status": o["status"],
-            "total": total, "paid": paid, "balance": round(total - paid, 2),
+            "total": total, "paid": paid, "credit": credit, "balance": round(total - paid - credit, 2),
         })
 
     return {
@@ -2654,3 +2667,150 @@ def delete_flavours(flavour_ids: list[int]) -> int:
     return len(res.data)
 
 
+
+
+# ── Credit notes ────────────────────────────────────────────────────────────
+# A post-invoice discount is settled with a credit note: a numbered document that
+# references the original invoice and reduces what the client owes. It is a
+# commercial (financial) credit note — it does NOT reverse GST, so the invoice's
+# taxable value and tax stay as invoiced and the credit is the discount amount only.
+CREDIT_NOTE_DEFAULT_PCT = 10.0
+TALLY_DISCOUNT_LEDGER = "Discount Allowed"
+
+
+def _rpc_message(e: Exception) -> str:
+    return str(getattr(e, "message", None) or e)
+
+
+def credit_totals_by_order(order_ids: list | None = None) -> dict:
+    """{order_id: total of issued (not cancelled) credit notes}. None = every order."""
+    sb = _sb()
+    out: dict = {}
+    chunks = [None] if order_ids is None else [order_ids[i:i + 600] for i in range(0, len(order_ids), 600)]
+    for chunk in chunks:
+        def build(start, end, chunk=chunk):
+            q = sb.schema("sales").from_("credit_notes").select("order_id, amount").eq("status", "issued").order("id")
+            if chunk is not None:
+                q = q.in_("order_id", chunk)
+            return q.range(start, end)
+        for r in _fetch_all_pages(build):
+            out[r["order_id"]] = out.get(r["order_id"], 0.0) + float(r["amount"])
+    return out
+
+
+def list_credit_notes(order_id: int) -> list:
+    rows = (_sb().schema("sales").from_("credit_notes")
+            .select("id, cn_no, order_id, base_amount, discount_pct, amount, reason, status, created_at, cancelled_at, cancel_reason")
+            .eq("order_id", order_id).order("id").execute().data)
+    return [{**r, "amount": float(r["amount"]), "base_amount": float(r["base_amount"]),
+             "discount_pct": float(r["discount_pct"]) if r.get("discount_pct") is not None else None} for r in rows]
+
+
+def issue_credit_note(order_id: int, reason: str, user_id: int, role: str | None = None,
+                      pct: float | None = None, amount: float | None = None) -> dict:
+    """Issue a credit note against an invoiced order, by percentage (of the invoice's
+    taxable value) or by a fixed amount. The database function re-checks the cap under a row
+    lock, so two people cannot together credit more than the invoice."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("A reason is required for a credit note")
+    if (pct is None) == (amount is None):
+        raise ValueError("Give either a percentage or an amount, not both")
+    sb = _sb()
+    res = (sb.schema("sales").from_("orders").select("id, order_no, total_amount, status, shipping_address_id")
+           .eq("id", order_id).limit(1).execute())
+    if not res.data:
+        raise ValueError("Order not found")
+    order = res.data[0]
+    _require_order_in_region(sb, order, role, "issue a credit note for this order")
+    if order["status"] not in BILLABLE:
+        raise ValueError("Credit notes can only be issued against an approved or completed order")
+    base = Decimal(str(order["total_amount"]))
+    cent = Decimal("0.01")
+    if pct is not None:
+        pct_d = Decimal(str(pct))
+        if not (Decimal("0") < pct_d <= Decimal("100")):
+            raise ValueError("Percentage must be above 0 and at most 100")
+        amt = (base * pct_d / 100).quantize(cent, rounding=ROUND_HALF_UP)
+    else:
+        amt = Decimal(str(amount)).quantize(cent, rounding=ROUND_HALF_UP)
+        pct_d = (amt / base * 100).quantize(Decimal("0.001")) if base > 0 else None
+    if amt <= 0:
+        raise ValueError("Credit note amount must be positive")
+    try:
+        row = sb.schema("sales").rpc("issue_credit_note", {
+            "p_order_id": order_id, "p_amount": str(amt), "p_pct": str(pct_d) if pct_d is not None else None,
+            "p_reason": reason, "p_user": user_id, "p_fy": _financial_year(_today_ist()),
+        }).execute().data
+    except Exception as e:
+        raise ValueError(_rpc_message(e))
+    row = row[0] if isinstance(row, list) else row
+    return {**row, "amount": float(row["amount"]), "order_no": order["order_no"]}
+
+
+def cancel_credit_note(cn_id: int, reason: str, user_id: int) -> dict:
+    """Cancel (never delete) a credit note so the numbering series stays gapless."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("A reason is required to cancel a credit note")
+    res = (_sb().schema("sales").from_("credit_notes")
+           .update({"status": "cancelled", "cancelled_by": user_id,
+                    "cancelled_at": datetime.now(timezone.utc).isoformat(), "cancel_reason": reason})
+           .eq("id", cn_id).eq("status", "issued").execute())
+    if not res.data:
+        raise ValueError("Credit note not found or already cancelled")
+    return res.data[0]
+
+
+def list_tally_credit_notes(from_date: str | None = None, to_date: str | None = None) -> list:
+    """Credit notes for the Tally sync (same pull model as list_tally_sales). Cancelled notes
+    are included with status "cancelled" so the consumer can reverse a voucher it already
+    imported. Each is a Credit Note voucher: party, original invoice, discount ledger, amount."""
+    sb = _sb()
+
+    def build(start, end):
+        q = (sb.schema("sales").from_("credit_notes")
+             .select("id, cn_no, amount, discount_pct, reason, status, created_at, "
+                     "orders(order_no, created_at, billing_address_id), clients(business_name, gstin)")
+             .order("created_at").order("id"))
+        if from_date:
+            q = q.gte("created_at", _ist_day_start(from_date))
+        if to_date:
+            q = q.lt("created_at", _ist_day_start(to_date))
+        return q.range(start, end)
+
+    rows = _fetch_all_pages(build)
+    addr_ids = list({(r.get("orders") or {}).get("billing_address_id") for r in rows} - {None})
+    addrs = {a["id"]: a for a in (sb.schema("sales").from_("addresses").select("id, gstin")
+                                  .in_("id", addr_ids).execute().data if addr_ids else [])}
+    out = []
+    for r in rows:
+        o = r.get("orders") or {}
+        c = r.get("clients") or {}
+        out.append({
+            "creditNoteNo": r["cn_no"],
+            "creditNoteDate": _ist_date_str(r["created_at"]),
+            "partyName": c.get("business_name", ""),
+            "partyGstin": (addrs.get(o.get("billing_address_id")) or {}).get("gstin") or c.get("gstin") or "",
+            "originalInvoiceNo": o.get("order_no", ""),
+            "originalInvoiceDate": _ist_date_str(o["created_at"]) if o.get("created_at") else "",
+            "ledger": TALLY_DISCOUNT_LEDGER,
+            "amount": float(r["amount"]),
+            "discountPct": float(r["discount_pct"]) if r.get("discount_pct") is not None else None,
+            "narration": f"Discount on invoice {o.get('order_no', '')} - {r['reason']}",
+            "gstAdjustment": False,
+            "status": r["status"],
+        })
+    return out
+
+
+def credit_note_context(order_id: int) -> dict:
+    """What the credit-note dialog needs: the invoice's taxable value, what is already credited,
+    and the standard percentage."""
+    res = (_sb().schema("sales").from_("orders").select("total_amount").eq("id", order_id).limit(1).execute().data)
+    if not res:
+        raise ValueError("Order not found")
+    base = float(res[0]["total_amount"])
+    credited = round(credit_totals_by_order([order_id]).get(order_id, 0.0), 2)
+    return {"base_amount": base, "credited": credited, "remaining": round(base - credited, 2),
+            "default_pct": CREDIT_NOTE_DEFAULT_PCT}
