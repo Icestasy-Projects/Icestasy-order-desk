@@ -9,7 +9,10 @@
 <link rel="apple-touch-icon" href="/static/logo1.jpeg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#4F1964">
+<script>try{var _t=localStorage.getItem("icestasy_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",_t)}catch(e){}</script>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Lora:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet">
+<script src="/static/ui.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/searchable-select.js"></script>
 <style>
@@ -210,6 +213,7 @@
   .step-back { font-size: 12px; }
 }
 </style>
+<link rel="stylesheet" href="/static/ui.css">
 </head>
 <body>
 <div class="app">
@@ -230,21 +234,26 @@
             <button class="bu-dropdown-item active" data-bu="all" onclick="selectBU('all')">All Locations <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
             <button class="bu-dropdown-item" data-bu="mumbai" onclick="selectBU('mumbai')">Mumbai <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
             <button class="bu-dropdown-item" data-bu="pune" onclick="selectBU('pune')">Pune <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
+            <button class="bu-dropdown-item" data-bu="delhi" onclick="selectBU('delhi')">Delhi <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
+            <button class="bu-dropdown-item" data-bu="bengaluru" onclick="selectBU('bengaluru')">Bengaluru <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
+            <button class="bu-dropdown-item" data-bu="hyderabad" onclick="selectBU('hyderabad')">Hyderabad <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
             <button class="bu-dropdown-item" data-bu="roi" onclick="selectBU('roi')">ROI <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
           </div>
         </div>
-        <span class="user-email">Hi, {{ (full_name.split(" ")[0] if full_name else user_email) }}</span>
-        <button class="hamburger-btn" type="button" onclick="toggleMenu()" aria-label="Menu">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg>
+        <button type="button" class="theme-btn" onclick="UI.toggleTheme(event)" aria-label="Switch between light and dark" title="Switch between light and dark">
+          <svg class="icon t-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon t-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         </button>
+        {% set _nm = (full_name or user_email or '?').split() %}
+        <button class="hamburger-btn" type="button" onclick="toggleMenu()" aria-label="Account menu" aria-haspopup="true" style="font:700 14px var(--font-display);color:var(--brand)">{{ ((_nm[0][0] ~ (_nm[1][0] if _nm|length > 1 else '')) | upper) }}</button>
         <div class="menu-dropdown" id="headerMenu">
-          <a class="menu-item" href="/">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
-            Dashboard
-          </a>
+          <div style="padding:10px 14px 8px;border-bottom:1px solid var(--slate-200);margin-bottom:4px">
+            <div style="font:600 16px var(--font-display)">{{ full_name or user_email }}</div>
+            <div style="font-size:12.5px;color:var(--slate-500)">{{ role_label }}</div>
+          </div>
           <a class="menu-item" href="/change-password">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>
-            Change Password
+            Change password
           </a>
           <a class="menu-item" href="/logout">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>
@@ -255,11 +264,23 @@
     </div>
   </header>
 
-  <nav class="tab-bar">
+  <nav class="tab-bar" aria-label="Main">
+    <a class="side-brand" href="/">
+      <img src="/static/logo1.jpeg" alt="">
+      <span><strong>Icestasy</strong><small>ORDER DESK</small></span>
+    </a>
     <div class="tab-bar-inner">
       <a class="tab-btn" href="/">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        Home
+      </a>
+      <a class="tab-btn" href="/orders">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>
         Orders
+      </a>
+      <a class="tab-btn tab-new active" aria-current="page" href="/new-order">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+        New order
       </a>
       {% if is_admin %}
       <a class="tab-btn" href="/clients">
@@ -267,19 +288,18 @@
         Clients
       </a>
       {% endif %}
-      <a class="tab-btn active" href="/new-order">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-        New Order
-      </a>
       {% if can_view_team %}
       <a class="tab-btn" href="/team">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>
         Team
       </a>
-      {# Insights tab hidden — re-enable when ready #}
+      {# Insights, Dues, Stock tabs hidden — re-enable when ready #}
       {% endif %}
       {% if is_admin %}
-      {# Stock tab hidden — re-enable when ready #}
+      <a class="tab-btn" href="/mis">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 11.207V17"/><path d="M11 8.207V17"/><path d="M15 12.207V17"/><path d="M19 5.207V17"/></svg>
+        MIS
+      </a>
       <a class="tab-btn" href="/flavours">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17c5 0 8-2.69 8-6H4c0 3.31 3 6 8 6m-4 4h8m-4-3v3M5.14 11a3.5 3.5 0 1 1 6.71 0"/><path d="M12.14 11a3.5 3.5 0 1 1 6.71 0"/><path d="M15.5 6.5a3.5 3.5 0 1 0-7 0"/></svg>
         Flavours
@@ -287,7 +307,6 @@
       {% endif %}
     </div>
   </nav>
-
   <div class="menu-backdrop" id="menuBackdrop" onclick="toggleMenu()"></div>
   <script>
     function toggleMenu() {
@@ -304,6 +323,7 @@
   </script>
 
   <main class="main">
+    <section class="page-head"><div><h1 class="page-title">New order</h1><div class="page-sub">Pick the client, add flavours, confirm.</div></div></section>
 
     <div id="sampleBanner" class="sample-banner">&#x1f9ea; Sample Order — This order will be recorded separately for the newly onboarded client</div>
     <div id="orderSummary" class="order-summary hidden"></div>
@@ -1673,7 +1693,7 @@ function renderDoneOrders(orders, title) {
     ).join("");
     return `
       <div class="done-order-card">
-      <div class="done-icon" style="color:var(--green)">${icon("circle-check-big")}</div>
+      ${UI.checkSvg()}
       <div class="done-title">Order Confirmed</div>
       <a class="done-no" href="/orders?order=${Number(order.id)}${order.order_type === "sample" ? "&sample=1" : ""}" style="text-decoration:none">${escapeHtml(order.order_no)}</a>
       <div class="done-meta">${escapeHtml(state.client.business_name)}</div>
