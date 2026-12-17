@@ -15,6 +15,13 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL")
 _TEMP_PW_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"  # no 0/O/1/l/I
 
 
+# ── Approval workflow paused ────────────────────────────────────────────────
+# Every new order is created already approved, so nothing waits in a queue.
+# The approve / reject code below is untouched. To bring approvals back, set
+# this to "draft" (and un-hide the status badge and "Waiting for approval"
+# card, marked APPROVAL PAUSED in templates/dashboard.html).
+NEW_ORDER_STATUS = "approved"
+
 def _generate_temp_password(length: int = 12) -> str:
     """Random one-time password for new or reset accounts. Shown once to the admin; the
     account must change it on first login (must_change_password)."""
@@ -582,7 +589,7 @@ def create_sample_order(client_id, payment_mode, lines, user_id, notes=None, dis
         "order_no": order_no, "client_id": client_id,
         "channel": "field_sales", "order_type": "sample",
         "payment_mode": payment_mode,
-        "status": "draft", "salesperson_id": user_id, "created_by_user_id": user_id,
+        "status": NEW_ORDER_STATUS, "salesperson_id": user_id, "created_by_user_id": user_id,
         "placed_by_client": False, "source": "field_sales",
         "is_urgent": False,
         "subtotal_amount": str(subtotal), "discount_amount": str(discount),
@@ -827,7 +834,7 @@ def release_hold(order_id: int) -> dict:
         raise ValueError("Order not found")
     if order.data[0]["status"] != "hold":
         raise ValueError(f"Order is not on hold (status: {order.data[0]['status']})")
-    res = sb.schema("sales").from_("orders").update({"status": "draft"}).eq("id", order_id).execute()
+    res = sb.schema("sales").from_("orders").update({"status": NEW_ORDER_STATUS}).eq("id", order_id).execute()
     return res.data[0]
 
 
@@ -920,7 +927,7 @@ def create_order(client_id, payment_mode, lines, user_id, billing_address_id=Non
 
     city_code = _order_city_code(place) if place else "ROI"
 
-    status = "draft"
+    status = NEW_ORDER_STATUS
 
     order_no = _next_order_no(sb, city_code)
     order_row = {

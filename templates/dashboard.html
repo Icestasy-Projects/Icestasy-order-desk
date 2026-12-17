@@ -1005,7 +1005,7 @@ function renderStats(orders) {
     kpi("Orders", String(total), "package", true) +
     kpi("Order value", _rupees(totalValue), "indian-rupee") +
     kpi("This month", _rupees(monthValue), "receipt") +
-    kpi("Waiting for approval", String(waiting), "hourglass");
+    ""; // APPROVAL PAUSED: kpi("Waiting for approval", String(waiting), "hourglass")
   UI.odoAll(el);
   if (IS_ADMIN) { renderTrend(orders); }
   renderHome();
@@ -1042,7 +1042,7 @@ function renderHome() {
         <div class="depth-track" id="depthTrack">
           ${recent.map(o => `
             <button type="button" class="depth-card" onclick="openOrderFromHome(${o.id}, ${!!o.is_sample})">
-              <div class="dc-row"><span class="dc-no">${escapeHtml(o.order_no)}</span><span class="badge ${STATUS_CLASS[o.status] || "badge-gray"}">${STATUS_LABELS[o.status] || escapeHtml(o.status)}</span></div>
+              <div class="dc-row"><span class="dc-no">${escapeHtml(o.order_no)}</span><!-- APPROVAL PAUSED: status badge hidden --></div>
               <div class="dc-client">${escapeHtml(o.client_name ?? "")}</div>
               <div class="dc-amt">${_rupees(o.total_amount)}</div>
             </button>`).join("")}
