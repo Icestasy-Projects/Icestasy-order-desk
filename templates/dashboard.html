@@ -1006,8 +1006,9 @@ async function loadOrders() {
     filtered = filtered.filter(o => new Date(o.created_at) >= cutoff);
   }
   allOrders = filtered;
-  if (IS_ADMIN) await loadCnSummary();
   renderOrders();
+  // Credit-note chips arrive after the list is already on screen; they never hold it up.
+  if (IS_ADMIN) loadCnSummary().then(renderOrders);
 }
 
 let _homeOrders = [];
