@@ -361,3 +361,37 @@ document.addEventListener("DOMContentLoaded", function () {
     if (document.body) { ensure().className = "topbar run"; }
   });
 })();
+
+/* ── Sliding selection pill: tab groups and the side/bottom navigation ──
+   The highlight travels to the newly selected item, so the eye follows the change. */
+(function () {
+  function slider(box, pillClass, selector, hostClass) {
+    if (!box || box._pill) return;
+    var pill = document.createElement("i");
+    pill.className = pillClass; pill.setAttribute("aria-hidden", "true");
+    box._pill = pill; box.classList.add(hostClass);
+    box.insertBefore(pill, box.firstChild);
+    var first = true;
+    function place() {
+      if (pill.parentNode !== box) box.insertBefore(pill, box.firstChild); /* a re-render can wipe the pill */
+      var a = box.querySelector(selector);
+      if (!a || !a.offsetWidth) { pill.style.opacity = "0"; return; }
+      pill.style.opacity = "1";
+      if (first) pill.style.transition = "none";
+      pill.style.width = a.offsetWidth + "px"; pill.style.height = a.offsetHeight + "px";
+      pill.style.transform = "translate(" + a.offsetLeft + "px," + a.offsetTop + "px)";
+      if (first) { void pill.offsetWidth; pill.style.transition = ""; first = false; }
+    }
+    new MutationObserver(place).observe(box, { attributes: true, attributeFilter: ["class"], subtree: true, childList: true });
+    if (window.ResizeObserver) { var ro = new ResizeObserver(function () { first = true; place(); }); ro.observe(box); }
+    window.addEventListener("resize", function () { first = true; place(); });
+    place();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { first = true; place(); });
+  }
+  UI.slider = slider;
+  function init() {
+    [].forEach.call(document.querySelectorAll(".tab-bar-flat"), function (b) { slider(b, "seg-pill", ".tab-btn-flat.active", "has-seg"); });
+    [].forEach.call(document.querySelectorAll(".tab-bar-inner"), function (b) { slider(b, "nav-pill", ".tab-btn.active:not(.tab-new)", "has-nav-pill"); });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();

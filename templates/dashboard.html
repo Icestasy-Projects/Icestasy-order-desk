@@ -368,8 +368,9 @@
         </div>
         <input id="dashSearch" class="search-input mt16" type="text"
                placeholder="Search by client, city or order number" oninput="handleSearchInput(this.value)">
+        <div class="list-meta" id="ordersMeta" aria-live="polite"></div>
         <p class="swipe-hint mt16" id="swipeHint">Swipe an order left for quick actions.</p>
-        <div id="ordersBox" class="mt16"></div>
+        <div id="ordersBox" class="mt8"></div>
         <div id="ordersPagination" class="mt8"></div>
       </section>
     </div>
@@ -745,6 +746,7 @@ function selectBU(bu) {
   document.getElementById("buDropdown").classList.remove("open");
   document.getElementById("buTrigger").classList.remove("open");
   ordersPage = 1;
+  _listEnter = true;
   renderOrders();
 }
 function _orderMatchesBU(o) {
@@ -772,6 +774,7 @@ function handleSearchInput(val) {
   clearTimeout(_searchDebounce);
   _searchDebounce = setTimeout(() => {
     searchQuery = val.trim().toLowerCase();
+    _listEnter = true;
     expandedGroup = null;
     expandedPlace = null;
     ordersPage = 1;
@@ -781,6 +784,7 @@ function handleSearchInput(val) {
 
 function goToOrdersPage(p) {
   ordersPage = p;
+  _listEnter = true;
   renderOrders();
 }
 
@@ -846,6 +850,8 @@ function activatePage(page, pushState) {
     if (location.pathname !== path) history.pushState({page}, "", path);
   }
   if (page === "home") renderHome();
+  const _shown = document.getElementById("page-" + page);
+  if (_shown) { _shown.classList.remove("page-in"); void _shown.offsetWidth; _shown.classList.add("page-in"); }
   const _ttl = document.querySelector("#page-" + page + " .page-title, #page-" + page + " .greeting-title");
   if (_ttl && window.UI) UI.decode(_ttl);
   window.scrollTo({top: 0});
@@ -966,7 +972,8 @@ function avatarHtml(name) {
 
 async function loadOrders() {
   const box = document.getElementById("ordersBox");
-  box.innerHTML = `<div class="searching">Loading…</div>`;
+  box.innerHTML = Array.from({length: 6}, () => `<div class="skel-row"><div class="skel-col"><i class="sk tall w45"></i><i class="sk w60"></i></div><i class="sk tall w90"></i></div>`).join("");
+  _listEnter = true;
   const data = await fetch("/api/dashboard/orders").then(r => r.json());
   if (data.error) {
     box.innerHTML = `<div class="opt-error">${icon("triangle-alert")} ${data.error}</div>`;
@@ -980,6 +987,50 @@ async function loadOrders() {
   }
   allOrders = filtered;
   renderOrders();
+}
+
+// Presentation helpers: grouping by day, relative dates, compact rupees, payment state.
+let _listEnter = true, _justOpened = null, _rowIdx = 0;
+const _DAY_MS = 86400000;
+function _daysAgo(iso) {
+  const d = new Date(iso); if (isNaN(d)) return null;
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.round((t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / _DAY_MS);
+}
+function dayBucket(iso) {
+  const n = _daysAgo(iso);
+  if (n === null) return "Earlier";
+  if (n <= 0) return "Today";
+  if (n === 1) return "Yesterday";
+  if (n < 7) return "Earlier this week";
+  return new Date(iso).toLocaleString("en-IN", {month: "long", year: "numeric"});
+}
+function shortDate(iso) {
+  const d = new Date(iso), n = _daysAgo(iso);
+  if (n === null) return "";
+  if (n <= 0) return d.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit"}).toLowerCase();
+  if (n === 1) return "Yesterday";
+  if (n < 7) return d.toLocaleDateString("en-IN", {weekday: "long"});
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("en-IN", sameYear ? {day: "numeric", month: "short"} : {day: "numeric", month: "short", year: "numeric"});
+}
+function _compact(n) {
+  n = Math.round(Number(n) || 0);
+  if (n >= 1e7) return "₹" + (n / 1e7).toFixed(n >= 1e8 ? 0 : 1).replace(/\.0$/, "") + " Cr";
+  if (n >= 1e5) return "₹" + (n / 1e5).toFixed(n >= 1e6 ? 0 : 1).replace(/\.0$/, "") + " L";
+  if (n >= 1e3) return "₹" + (n / 1e3).toFixed(0) + "K";
+  return "₹" + n;
+}
+// [key, label]: what the rail and chip on each order say about money.
+function payState(o) {
+  if (o.status === "hold") return ["hold", "On hold"];
+  if (o.status === "cancelled" || o.status === "rejected") return ["void", STATUS_LABELS[o.status] || "Cancelled"];
+  if (o.is_sample) return ["open", "Sample"];
+  if (o.payment_status === "received" || o.status === "paid") return ["paid", "Paid"];
+  if (o.status === "partially_paid") return ["part", "Part paid"];
+  if (o.payment_mode === "advance") return ["open", "Advance"];
+  if (["delivered", "unpaid", "invoiced", "approved", "confirmed", "dispatched", "in_production"].includes(o.status)) return ["due", "Payment due"];
+  return ["open", ""];
 }
 
 let _homeOrders = [];
@@ -996,16 +1047,31 @@ function renderStats(orders) {
     const d = new Date(o.created_at);
     return (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) ? s + o.total_amount : s;
   }, 0);
-  const kpi = (label, text, ic, lead) => `
+  const day = n => orders.filter(o => { const a = _daysAgo(o.created_at); return a !== null && a >= n && a < n + 7; });
+  const thisWeek = day(0).length, lastWeek = day(7).length;
+  const orderDelta = lastWeek
+    ? `<span class="delta ${thisWeek >= lastWeek ? "up" : "down"}">${thisWeek >= lastWeek ? "▲" : "▼"} ${Math.abs(thisWeek - lastWeek)}</span> vs the previous 7 days`
+    : `${thisWeek} in the last 7 days`;
+  const perDay = Array.from({length: 14}, (_, i) => orders.filter(o => _daysAgo(o.created_at) === 13 - i).length);
+  const peak = Math.max(1, ...perDay);
+  const spark = `<div class="spark" role="img" aria-label="Orders per day, last 14 days">${perDay.map((c, i) => `<i style="--h:${Math.max(7, Math.round(c / peak * 100))}%;--k:${i}" title="${c} orders"></i>`).join("")}</div>`;
+  const lastMonthValue = orders.reduce((s, o) => {
+    const d = new Date(o.created_at), p = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    return (d.getFullYear() === p.getFullYear() && d.getMonth() === p.getMonth()) ? s + o.total_amount : s;
+  }, 0);
+  const monthDelta = lastMonthValue
+    ? (() => { const pct = (monthValue - lastMonthValue) / lastMonthValue * 100; return `<span class="delta ${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}%</span> vs last month (${_compact(lastMonthValue)})`; })()
+    : "No orders last month";
+  const kpi = (label, text, sub, extra, lead) => `
     <div class="overview-card${lead ? " kpi-lead" : ""}">
-      <div class="overview-icon">${icon(ic)}</div>
       <div class="overview-label">${label}</div>
       <div class="overview-value" data-odo-text="${escapeHtml(text)}">${escapeHtml(text)}</div>
+      <div class="kpi-sub">${sub}</div>${extra || ""}
     </div>`;
   el.innerHTML =
-    kpi("Orders", String(total), "package", true) +
-    kpi("Order value", _rupees(totalValue), "indian-rupee") +
-    kpi("This month", _rupees(monthValue), "receipt") +
+    kpi("Orders", String(total), orderDelta, spark, true) +
+    kpi("Order value", _rupees(totalValue), total ? `Average ${_rupees(totalValue / total)} per order` : "No orders yet") +
+    kpi("This month", _rupees(monthValue), monthDelta) +
     ""; // APPROVAL PAUSED: kpi("Waiting for approval", String(waiting), "hourglass")
   UI.odoAll(el);
   if (IS_ADMIN) { renderTrend(orders); }
@@ -1030,22 +1096,22 @@ function renderHome() {
         ${top.map(([n, v]) => `<div class="fan-item">${avatarHtml(n)}<span class="fan-tip">${escapeHtml(n)} · ${_rupees(v)}</span></div>`).join("")}
       </div>
       <div class="seller-list">
-        ${top.slice(0, 5).map(([n, v]) => `
-          <div class="seller-row"><span>${escapeHtml(n)}</span><span>${_rupees(v)}</span></div>`).join("")}
-      </div>` : `<div class="opt-muted">No sales yet</div>`;
+        ${top.slice(0, 5).map(([n, v], k) => `
+          <div class="seller-row"><span>${escapeHtml(n)}</span><span>${_rupees(v)}</span><span class="s-bar"><i style="--w:${Math.max(3, Math.round(v / top[0][1] * 100))}%;--k:${k}"></i></span></div>`).join("")}
+      </div>` : `<div class="empty"><b>No sales yet</b>Sales by person show up here once orders come in.</div>`;
   }
   const lat = document.getElementById("homeLatest");
   if (lat && homeVisible) {
     const recent = [...orders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 8);
-    if (!recent.length) { lat.innerHTML = `<div class="opt-muted">No orders yet. Create the first one with New order.</div>`; return; }
+    if (!recent.length) { lat.innerHTML = `<div class="empty"><b>No orders yet</b>Your newest orders will appear here.<br><a class="btn-primary" href="/new-order">Create an order</a></div>`; return; }
     lat.innerHTML = `
       <div class="depth">
         <div class="depth-track" id="depthTrack">
           ${recent.map(o => `
-            <button type="button" class="depth-card" onclick="openOrderFromHome(${o.id}, ${!!o.is_sample})">
-              <div class="dc-row"><span class="dc-no">${escapeHtml(o.order_no)}</span><!-- APPROVAL PAUSED: status badge hidden --></div>
+            <button type="button" class="depth-card" data-pay="${payState(o)[0]}" onclick="openOrderFromHome(${o.id}, ${!!o.is_sample})">
+              <div class="dc-row"><span class="dc-no">${escapeHtml(o.order_no)}</span><span class="opt-sub">${shortDate(o.created_at)}</span></div>
               <div class="dc-client">${escapeHtml(o.client_name ?? "")}</div>
-              <div class="dc-amt">${_rupees(o.total_amount)}</div>
+              <div><div class="dc-amt">${_rupees(o.total_amount)}</div>${payState(o)[1] ? `<span class="pay pay-${payState(o)[0]}">${payState(o)[1]}</span>` : ""}</div>
             </button>`).join("")}
         </div>
       </div>
@@ -1113,8 +1179,8 @@ function renderTrend(orders) {
     const v = buckets[k];
     const h = Math.max(4, Math.round(v.value / maxValue * 100));
     return `
-      <div class="trend-col">
-        <div class="trend-col-value">${v.value ? fmt(v.value) : ""}</div>
+      <div class="trend-col${k === keys[keys.length - 1] ? " latest" : ""}">
+        <div class="trend-col-value">${v.value ? _compact(v.value) : ""}</div>
         <div class="trend-col-bar-wrap"><div class="trend-col-bar" style="height:${h}%" title="${v.count} orders · ${fmt(v.value)}"></div></div>
         <div class="trend-col-label">${v.label}</div>
       </div>`;
@@ -1130,6 +1196,7 @@ function renderTrend(orders) {
 
 function setGrouping(g, btn) {
   grouping = g;
+  _listEnter = true;
   expandedGroup = null;
   expandedPlace = null;
   ordersPage = 1;
@@ -1150,6 +1217,7 @@ const orderKey = (orderId, isSample) => (isSample ? "s" : "o") + orderId;
 async function toggleOrderLines(orderId, isSample) {
   const key = orderKey(orderId, isSample);
   expandedOrderKey = expandedOrderKey === key ? null : key;
+  _justOpened = expandedOrderKey;
   if (expandedOrderKey && !orderLinesCache[key]) {
     orderLinesCache[key] = "loading";
     renderOrders();
@@ -1164,7 +1232,7 @@ async function toggleOrderLines(orderId, isSample) {
 
 function orderLinesHtml(key) {
   const lines = orderLinesCache[key];
-  if (lines === "loading" || lines === undefined) return `<div class="searching mt8">Loading order lines…</div>`;
+  if (lines === "loading" || lines === undefined) return `<div class="mt8"><i class="sk w60" style="margin:8px 0"></i><i class="sk w45" style="margin:8px 0"></i></div>`;
   if (!lines.length) return `<div class="opt-muted mt8">No line items</div>`;
   return `
     <table class="summary-table mt8">
@@ -1189,16 +1257,18 @@ function orderRow(o) {
   const initialActions = "";
   const holdAction = "";
   const payAction = (IS_ADMIN && isApproved && isNotPaid && o.payment_mode !== "advance")
-    ? `<button class="btn-option btn-sm" onclick="markPaid(${o.id})">Mark Paid</button>` : "";
+    ? `<button class="btn-option btn-sm" onclick="markPaid(${o.id})">Mark paid</button>` : "";
   const completeAction = (IS_ADMIN && isApproved)
-    ? `<button class="btn-option btn-sm" onclick="markCompleted(${o.id})">${icon("check-check")} Mark Completed</button>` : "";
+    ? `<button class="btn-option btn-sm" onclick="markCompleted(${o.id})">${icon("check-check")} Mark completed</button>` : "";
   const canEdit = IS_ADMIN && !o.is_sample && o.status !== "cancelled" && o.status !== "rejected";
   const editAction = canEdit
     ? `<button class="btn-edit-order" onclick="openEditOrder(${o.id}, event)" title="Edit order">${icon("pencil")}</button>` : "";
   // client_name sometimes already embeds the locality (e.g. "Banana Leaf - Santacruz West") — don't repeat it.
   const showPlace = o.place !== "—" && !o.client_name.toLowerCase().includes(o.place.toLowerCase());
   const isOpen = expandedOrderKey === orderKey(o.id, o.is_sample);
-  const orderDate = o.created_at ? new Date(o.created_at).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric"}) : "";
+  const orderDate = o.created_at ? shortDate(o.created_at) : "";
+  const orderDateFull = o.created_at ? new Date(o.created_at).toLocaleString("en-IN", {dateStyle: "medium", timeStyle: "short"}) : "";
+  const [payKey, payLabel] = payState(o);
   const sampleBadge = o.is_sample ? `<span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:700;background:#fef3c7;color:#92400e;border-radius:4px;margin-left:6px;vertical-align:middle">SAMPLE</span>` : "";
   const trayBtns = [
     payAction ? `<button type="button" class="sw-pay" onclick="markPaid(${o.id})">${icon("receipt")}Mark paid</button>` : "",
@@ -1206,26 +1276,22 @@ function orderRow(o) {
     canEdit ? `<button type="button" class="sw-edit" onclick="openEditOrder(${o.id}, event)">${icon("pencil")}Edit</button>` : "",
   ].join("");
   return `
-    <div class="swipe-wrap">
+    <div class="swipe-wrap" style="--i:${Math.min(_rowIdx++, 12)}">
     ${trayBtns ? `<div class="swipe-tray">${trayBtns}</div>` : ""}
-    <div class="dash-order-row">
+    <div class="dash-order-row" data-pay="${payKey}">
       <div class="dash-order-main" data-order-key="${orderKey(o.id, o.is_sample)}" onclick="toggleOrderLines(${o.id}, ${!!o.is_sample})" style="cursor:pointer">
         <div class="dash-order-top">
-          <span class="dash-order-no">${isOpen ? "▾" : "▸"} ${escapeHtml(o.order_no)}${sampleBadge}</span>
-          ${orderDate ? `<span class="dash-order-date">${orderDate}</span>` : ""}
+          <span class="dash-order-no"><svg class="chev${isOpen ? " open" : ""}" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>${escapeHtml(o.order_no)}${sampleBadge}</span>
+          ${orderDate ? `<span class="dash-order-date" title="${escapeHtml(orderDateFull)}">${orderDate}</span>` : ""}
         </div>
         <span class="dash-order-client">${escapeHtml(o.client_name ?? "")}${showPlace ? " · " + escapeHtml(o.place ?? "") : ""}</span>
-        ${CAN_VIEW_TEAM ? `<span class="opt-sub">${(!o.salesperson_name || o.salesperson_name === "—") ? "Auto Synced" : escapeHtml(o.salesperson_name)}</span>` : ""}
+        <span class="opt-sub">${CAN_VIEW_TEAM ? `${(!o.salesperson_name || o.salesperson_name === "—") ? "Auto Synced" : escapeHtml(o.salesperson_name)}${payLabel ? `<span class="dot-sep">·</span>` : ""}` : ""}${payLabel ? `<span class="pay pay-${payKey}">${payLabel}</span>` : ""}</span>
       </div>
       <div class="dash-order-side">
+        <span class="row-actions">${editAction}${initialActions}${holdAction}${payAction}${completeAction}</span>
         <span class="ci-price">${fmt(o.total_amount)}</span>
-        ${editAction}
-        ${initialActions}
-        ${holdAction}
-        ${payAction}
-        ${completeAction}
       </div>
-      ${isOpen ? orderLinesHtml(orderKey(o.id, o.is_sample)) : ""}
+      ${isOpen ? `<div class="${_justOpened === orderKey(o.id, o.is_sample) ? "lines-in" : ""}">${orderLinesHtml(orderKey(o.id, o.is_sample))}</div>` : ""}
       ${isOpen && o.notes ? `<div class="order-comment mt8"><strong>Comments:</strong> ${escapeHtml(o.notes)}</div>` : ""}
     </div>
     </div>`;
@@ -1289,18 +1355,35 @@ function groupKey(o) {
   return null;
 }
 
+function _setMeta(source) {
+  const m = document.getElementById("ordersMeta");
+  if (!m) return;
+  const total = source.reduce((s, o) => s + o.total_amount, 0);
+  m.innerHTML = source.length ? `<span><b>${source.length.toLocaleString("en-IN")}</b> ${source.length === 1 ? "order" : "orders"}</span><span><b>${_compact(total)}</b> in total</span>` : "";
+}
+function clearOrderSearch() {
+  const i = document.getElementById("dashSearch");
+  if (i) { i.value = ""; i.focus(); }
+  handleSearchInput("");
+}
+
 function renderOrders() {
   const box = document.getElementById("ordersBox");
   const pagBox = document.getElementById("ordersPagination");
+  _rowIdx = 0;
+  box.classList.toggle("enter", _listEnter);
+  _listEnter = false;
   if (!allOrders.length) {
-    box.innerHTML = `<div class="opt-muted">No orders yet</div>`;
+    box.innerHTML = `<div class="empty"><b>No orders yet</b>Orders you create will be listed here.<br><a class="btn-primary" href="/new-order">Create an order</a></div>`;
+    _setMeta([]);
     pagBox.innerHTML = "";
     renderStats(selectedBU === "all" ? allOrders : allOrders.filter(_orderMatchesBU));
     return;
   }
   const source = filteredOrders();
   if (!source.length) {
-    box.innerHTML = `<div class="opt-muted">No orders match "${searchQuery}"</div>`;
+    box.innerHTML = `<div class="empty"><b>Nothing matches “${escapeHtml(searchQuery)}”</b>Check the spelling, or try a client name, city or order number.<br><button type="button" class="btn-option" onclick="clearOrderSearch()">Clear search</button></div>`;
+    _setMeta([]);
     pagBox.innerHTML = "";
     renderStats(selectedBU === "all" ? allOrders : allOrders.filter(_orderMatchesBU));
     return;
@@ -1312,7 +1395,14 @@ function renderOrders() {
     ordersPage = Math.min(ordersPage, totalPages);
     const pageStart = (ordersPage - 1) * ORDERS_PAGE_SIZE;
     const pageItems = source.slice(pageStart, pageStart + ORDERS_PAGE_SIZE);
-    box.innerHTML = pageItems.map(orderRow).join("");
+    let lastDay = null;
+    box.innerHTML = pageItems.map(o => {
+      const d = dayBucket(o.created_at);
+      const head = d !== lastDay ? `<div class="day-head" style="--i:${Math.min(_rowIdx, 12)}">${escapeHtml(d)}</div>` : "";
+      lastDay = d;
+      return head + orderRow(o);
+    }).join("");
+    _setMeta(source);
     pagBox.innerHTML = totalPages > 1 ? `
       <div class="pagination-row">
         <button class="btn-option btn-sm" ${ordersPage <= 1 ? "disabled" : ""} onclick="goToOrdersPage(${ordersPage - 1})">‹ Prev</button>
@@ -1323,6 +1413,7 @@ function renderOrders() {
     return;
   }
   pagBox.innerHTML = "";
+  _setMeta(source);
   const groups = {};
   source.forEach(o => {
     const k = groupKey(o);
@@ -1346,13 +1437,14 @@ function renderOrders() {
     return `
       <div class="dash-group">
         <button type="button" class="dash-group-header" onclick='toggleGroup(${safeName})'>
-          <span>${isOpen ? "▾" : "▸"} ${escapeHtml(name)}</span>
+          <span><svg class="chev${isOpen ? " open" : ""}" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>${escapeHtml(name)}</span>
           <span class="opt-sub">${orders.length} orders · ${fmt(groupTotal)}</span>
         </button>
         ${body}
       </div>`;
   }).join("");
 
+  if (_justOpened && orderLinesCache[_justOpened] !== "loading") _justOpened = null;
   renderStats(selectedBU === "all" ? allOrders : allOrders.filter(_orderMatchesBU));
 }
 
