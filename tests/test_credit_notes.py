@@ -149,3 +149,20 @@ def test_tally_feed_shape(sb):
         "ledger": "Discount Allowed", "amount": 2000.0, "discountPct": 10.0,
         "narration": "Discount on invoice MUM/26/12/0001 - Chain deal", "gstAdjustment": False, "status": "issued",
     }]
+
+
+def test_credit_notes_workbook_totals_only_issued():
+    import openpyxl
+    from reports import build_credit_notes_workbook
+    notes = [
+        {"cn_no": "CN/26-27/0001", "created_at": "2026-12-17T05:00:00+00:00", "status": "issued", "client_name": "A", "city": "",
+         "order_no": "ORD1", "invoice_date": None, "discount_pct": 10.0, "amount": 100.0, "reason": "=SUM(1)", "issued_by": "x"},
+        {"cn_no": "CN/26-27/0002", "created_at": "2026-12-17T05:00:00+00:00", "status": "cancelled", "client_name": "B", "city": "",
+         "order_no": "ORD2", "invoice_date": None, "discount_pct": None, "amount": 50.0, "reason": "r", "issued_by": "x"},
+    ]
+    ws = openpyxl.load_workbook(build_credit_notes_workbook(notes)).active
+    vals = [[c.value for c in r] for r in ws.iter_rows()]
+    assert 100.0 in [v for r in vals for v in r]
+    assert not any(c.data_type == "f" for r in ws.iter_rows() for c in r)   # no live formulas
+    totals = [r[8] for r in vals if r[7] == 'Total issued']
+    assert totals == [100.0]

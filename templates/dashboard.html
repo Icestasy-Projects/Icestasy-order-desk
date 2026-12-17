@@ -292,6 +292,12 @@
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 11.207V17"/><path d="M11 8.207V17"/><path d="M15 12.207V17"/><path d="M19 5.207V17"/></svg>
         MIS
       </button>
+      {% if role == "admin" %}
+      <button class="tab-btn" id="page-tab-credit-notes" onclick="switchPage('credit-notes', this)">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 10h8"/><path d="M8 14h5"/></svg>
+        Credit notes
+      </button>
+      {% endif %}
       <button class="tab-btn" id="page-tab-flavours" onclick="switchPage('flavours', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17c5 0 8-2.69 8-6H4c0 3.31 3 6 8 6m-4 4h8m-4-3v3M5.14 11a3.5 3.5 0 1 1 6.71 0"/><path d="M12.14 11a3.5 3.5 0 1 1 6.71 0"/><path d="M15.5 6.5a3.5 3.5 0 1 0-7 0"/></svg>
         Flavours
@@ -497,6 +503,23 @@
     {% endif %}
 
     {% if is_admin %}
+    {% if role == "admin" %}
+    <div id="page-credit-notes" class="hidden">
+      <section class="page-head"><div><h1 class="page-title">Credit notes</h1><div class="page-sub">Every discount settled after invoicing. Issue one from a completed order.</div></div>
+        <button type="button" class="btn-option" onclick="exportCreditNotes()">Download Excel</button></section>
+      <section class="step" style="margin-top:18px">
+        <div class="cn-filters">
+          <label>From<input type="date" id="cnFrom" onchange="loadCnPage()"></label>
+          <label>To<input type="date" id="cnTo" onchange="loadCnPage()"></label>
+          <label>Status<select id="cnStatus" onchange="loadCnPage()"><option value="">All</option><option value="issued">Issued</option><option value="cancelled">Cancelled</option></select></label>
+          <label class="cn-search">Search<input type="search" id="cnQ" placeholder="Client, invoice, credit note or reason" oninput="_cnDebounce()"></label>
+        </div>
+        <div id="cnTotals" class="cn-totals"></div>
+        <div id="cnList"></div>
+      </section>
+    </div>
+    {% endif %}
+
     <div id="page-mis" class="hidden">
       <section class="page-head"><div><h1 class="page-title">Sales MIS</h1><div class="page-sub">Flavours sold, by pack and period.</div></div></section>
       <section class="step" style="margin-top:18px">
@@ -808,7 +831,7 @@ function filteredOrders() {
 // so it's bookmarkable/shareable and the browser back/forward buttons work.
 // switchPage() (tab-bar clicks) pushes a new URL; popstate (back/forward)
 // re-activates a page without pushing again.
-const DASHBOARD_PAGES = ["home", "orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis"];
+const DASHBOARD_PAGES = ["home", "orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis", "credit-notes"];
 
 function _pageFromPath(path) {
   const seg = path.replace(/^\/+|\/+$/g, "");
@@ -832,6 +855,8 @@ function activatePage(page, pushState) {
   if (flavoursPage) flavoursPage.classList.toggle("hidden", page !== "flavours");
   const misPage = document.getElementById("page-mis");
   if (misPage) misPage.classList.toggle("hidden", page !== "mis");
+  const cnPage = document.getElementById("page-credit-notes");
+  if (cnPage) cnPage.classList.toggle("hidden", page !== "credit-notes");
   const insightsPage = document.getElementById("page-insights");
   if (insightsPage) insightsPage.classList.toggle("hidden", page !== "insights");
   const duesPage = document.getElementById("page-dues");
@@ -842,6 +867,7 @@ function activatePage(page, pushState) {
   if (page === "insights" && !flavourSalesLines.length) loadFlavourSales();
   if (page === "dues") loadDues();
   if (page === "mis" && !_misLoaded) loadMIS();
+  if (page === "credit-notes" && cnPage) loadCnPage();
   if (pushState) {
     const path = page === "home" ? "/" : "/" + page;
     if (location.pathname !== path) history.pushState({page}, "", path);
@@ -980,6 +1006,7 @@ async function loadOrders() {
     filtered = filtered.filter(o => new Date(o.created_at) >= cutoff);
   }
   allOrders = filtered;
+  if (IS_ADMIN) await loadCnSummary();
   renderOrders();
 }
 
@@ -1187,6 +1214,13 @@ function orderLinesHtml(key) {
 // ── Credit notes: post-invoice discounts, settled by a numbered credit note ──
 // A credit note reduces what the client owes; it does not reverse GST.
 const creditCache = {};
+let cnSummary = {};   // {orderId: {count, total}} of issued credit notes, for the order-row marker
+async function loadCnSummary() {
+  try {
+    const r = await fetch("/api/credit-notes/summary").then(x => x.json());
+    if (r.ok) cnSummary = r.by_order || {};
+  } catch (_) { /* marker is optional */ }
+}
 const COMPLETED_STATUSES = new Set(["delivered", "unpaid", "partially_paid", "paid"]);
 const CN_ELIGIBLE = new Set(["approved", "confirmed", "in_production", "dispatched", "delivered", "invoiced", "unpaid", "partially_paid", "paid"]);
 async function loadCreditNotes(orderId) {
@@ -1195,6 +1229,9 @@ async function loadCreditNotes(orderId) {
     const r = await fetch(`/api/dashboard/orders/${orderId}/credit-notes`).then(x => x.json());
     creditCache[orderId] = r.ok ? r : { credit_notes: [], error: r.error || "Could not load credit notes" };
   } catch (_) { creditCache[orderId] = { credit_notes: [], error: "Could not load credit notes" }; }
+  const live = (creditCache[orderId].credit_notes || []).filter(n => n.status === "issued");
+  if (live.length) cnSummary[orderId] = { count: live.length, total: live.reduce((a, n) => a + Number(n.amount), 0) };
+  else delete cnSummary[orderId];
   renderOrders();
 }
 function creditNotesHtml(o) {
@@ -1295,7 +1332,52 @@ function cancelCreditNote(cnId, orderId) {
     const r = await fetch(`/api/credit-notes/${cnId}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) }).then(x => x.json()).catch(() => ({ ok: false, error: "Could not reach the server" }));
     if (!r.ok) { UI.toast(r.error || "Could not cancel the credit note", { type: "error" }); return; }
     close(); UI.toast("Credit note cancelled", { type: "success" }); loadCreditNotes(orderId);
+    if (document.getElementById("page-credit-notes") && !document.getElementById("page-credit-notes").classList.contains("hidden")) loadCnPage();
   });
+}
+
+// ── Credit notes page ──────────────────────────────────────────────────────
+let _cnTimer = null;
+function _cnDebounce() { clearTimeout(_cnTimer); _cnTimer = setTimeout(loadCnPage, 250); }
+function _cnParams() {
+  const p = new URLSearchParams();
+  for (const [id, k] of [["cnFrom", "from_date"], ["cnTo", "to_date"], ["cnStatus", "status"], ["cnQ", "q"]]) {
+    const v = document.getElementById(id)?.value.trim();
+    if (v) p.set(k, v);
+  }
+  return p.toString();
+}
+async function loadCnPage() {
+  const list = document.getElementById("cnList"), tot = document.getElementById("cnTotals");
+  if (!list) return;
+  list.innerHTML = `<div class="searching">Loading…</div>`;
+  let r;
+  try { r = await fetch("/api/credit-notes?" + _cnParams()).then(x => x.json()); }
+  catch (_) { r = { ok: false, error: "Could not load credit notes" }; }
+  if (!r.ok) { list.innerHTML = `<div class="opt-error">${escapeHtml(r.error || "Could not load credit notes")}</div>`; tot.innerHTML = ""; return; }
+  const t = r.totals;
+  tot.innerHTML = `<div><b>${fmt(t.issued_amount)}</b><span>issued across ${t.issued_count} credit note${t.issued_count === 1 ? "" : "s"}</span></div>` +
+    (t.cancelled_count ? `<div><b>${t.cancelled_count}</b><span>cancelled</span></div>` : "");
+  if (!r.notes.length) { list.innerHTML = `<div class="opt-muted" style="padding:18px 0">No credit notes match. Issue one from a completed order's row.</div>`; return; }
+  const d = v => new Date(v).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric"});
+  list.innerHTML = `<div class="cn-table">` + r.notes.map(n => `
+    <div class="cn-trow${n.status === "cancelled" ? " cn-void" : ""}">
+      <div><span class="cn-no">${escapeHtml(n.cn_no)}</span><div class="cn-meta">${d(n.created_at)}${n.issued_by ? " · " + escapeHtml(n.issued_by) : ""}</div></div>
+      <div><b>${escapeHtml(n.client_name)}</b><div class="cn-meta">Invoice ${escapeHtml(n.order_no)}</div></div>
+      <div class="cn-meta">${escapeHtml(n.reason)}${n.status === "cancelled" ? ` · cancelled${n.cancel_reason ? ": " + escapeHtml(n.cancel_reason) : ""}` : ""}</div>
+      <div class="cn-amt">${fmt(n.amount)}${n.discount_pct != null ? ` <small>(${Number(n.discount_pct).toFixed(1).replace(/\.0$/, "")}%)</small>` : ""}</div>
+      <div class="cn-act">
+        <a class="btn-option btn-sm" href="/api/credit-notes/${n.id}/pdf">PDF</a>
+        ${n.status === "issued" ? `<button type="button" class="btn-option btn-sm" onclick="cancelCreditNote(${n.id}, ${n.order_id})">Cancel</button>` : ""}
+      </div>
+    </div>`).join("") + `</div>`;
+}
+function exportCreditNotes() { window.location = "/api/credit-notes/export?" + _cnParams(); }
+
+function cnChip(o) {
+  const c = !o.is_sample && IS_ADMIN ? cnSummary[o.id] : null;
+  if (!c) return "";
+  return `<button type="button" class="cn-chip" title="${c.count} credit note${c.count > 1 ? "s" : ""} issued. Click to see them." onclick="event.stopPropagation(); toggleOrderLines(${o.id}, false)">CN −${_rupees(c.total)}</button>`;
 }
 
 function orderRow(o) {
@@ -1340,6 +1422,7 @@ function orderRow(o) {
       </div>
       <div class="dash-order-side">
         <span class="ci-price">${fmt(o.total_amount)}</span>
+        ${cnChip(o)}
         ${editAction}
         ${initialActions}
         ${holdAction}

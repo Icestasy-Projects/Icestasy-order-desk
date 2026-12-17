@@ -279,7 +279,7 @@ def change_password():
 # Each dashboard tab gets its own bookmarkable/shareable URL, all rendering
 # the same SPA-style template — dashboard.html reads initial_page to open
 # the right tab and pushes further tab switches into the URL client-side.
-DASHBOARD_TABS = ("orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis")
+DASHBOARD_TABS = ("orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis", "credit-notes")
 
 
 def _render_dashboard(initial_page):
@@ -1289,6 +1289,47 @@ def api_issue_credit_note(order_id):
         return jsonify({"ok": False, "error": str(e)}), 409
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/credit-notes")
+@_admin_only
+def api_credit_notes_all():
+    from order_engine import list_credit_notes_all
+    try:
+        data = list_credit_notes_all(request.args.get("from_date"), request.args.get("to_date"),
+                                     request.args.get("status"), request.args.get("q"))
+        return jsonify({"ok": True, **data})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/credit-notes/summary")
+@broad_view_required
+def api_credit_notes_summary():
+    from order_engine import credit_note_summary
+    try:
+        return jsonify({"ok": True, "by_order": {str(k): v for k, v in credit_note_summary().items()}})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/credit-notes/export")
+@_admin_only
+def api_credit_notes_export():
+    from order_engine import list_credit_notes_all
+    from reports import build_credit_notes_workbook
+    try:
+        data = list_credit_notes_all(request.args.get("from_date"), request.args.get("to_date"),
+                                     request.args.get("status"), request.args.get("q"))
+        buf = build_credit_notes_workbook(data["notes"])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                     as_attachment=True, download_name="credit-notes.xlsx")
 
 
 @app.route("/api/credit-notes/<int:cn_id>/cancel", methods=["POST"])
