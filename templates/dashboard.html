@@ -9,9 +9,12 @@
 <link rel="apple-touch-icon" href="/static/logo1.jpeg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#4F1964">
+<script>try{var _t=localStorage.getItem("icestasy_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",_t)}catch(e){}</script>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Lora:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/searchable-select.js"></script>
+<script src="/static/ui.js"></script>
 <style>
 .bu-select-wrap {
   position: relative; display: inline-flex; align-items: center;
@@ -200,12 +203,13 @@
   color: var(--slate-500, #64748b);
 }
 </style>
+<link rel="stylesheet" href="/static/ui.css">
 </head>
 <body>
 <div class="app">
   <header class="header">
     <div class="header-inner">
-      <button type="button" class="brand" onclick="switchPage('orders', document.getElementById('page-tab-orders'))">
+      <button type="button" class="brand" onclick="switchPage('home')">
         <img src="/static/logo1.jpeg" alt="Icestasy" class="brand-logo">
         <span class="brand-text"><strong>Icestasy</strong><small>ORDER DESK</small></span>
       </button>
@@ -226,22 +230,20 @@
             <button class="bu-dropdown-item" data-bu="roi" onclick="selectBU('roi')">ROI <svg class="bu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></button>
           </div>
         </div>
-        <span class="user-email">Hi, {{ (full_name.split(" ")[0] if full_name else user_email) }}</span>
-        <button class="hamburger-btn" type="button" onclick="toggleMenu()" aria-label="Menu">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg>
+        <button type="button" class="theme-btn" onclick="UI.toggleTheme(event)" aria-label="Switch between light and dark" title="Switch between light and dark">
+          <svg class="icon t-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon t-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         </button>
+        {% set _nm = (full_name or user_email or '?').split() %}
+        <button class="hamburger-btn" type="button" onclick="toggleMenu()" aria-label="Account menu" aria-haspopup="true" style="font:700 14px var(--font-display);color:var(--brand)">{{ ((_nm[0][0] ~ (_nm[1][0] if _nm|length > 1 else '')) | upper) }}</button>
         <div class="menu-dropdown" id="headerMenu">
-          <a class="menu-item" href="/new-order">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17V7"/><path d="M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></svg>
-            New Order
-          </a>
-          <button type="button" class="menu-item" onclick="toggleMenu(); openReportModal();">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-            Download Excel Report
-          </button>
+          <div style="padding:10px 14px 8px;border-bottom:1px solid var(--slate-200);margin-bottom:4px">
+            <div style="font:600 16px var(--font-display)">{{ full_name or user_email }}</div>
+            <div style="font-size:12.5px;color:var(--slate-500)">{{ role_label }}</div>
+          </div>
           <a class="menu-item" href="/change-password">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>
-            Change Password
+            Change password
           </a>
           <a class="menu-item" href="/logout">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>
@@ -253,22 +255,30 @@
   </header>
   <div class="menu-backdrop" id="menuBackdrop" onclick="toggleMenu()"></div>
 
-  <nav class="tab-bar">
+  <nav class="tab-bar" aria-label="Main">
+    <a class="side-brand" href="/" onclick="switchPage('home'); return false;">
+      <img src="/static/logo1.jpeg" alt="">
+      <span><strong>Icestasy</strong><small>ORDER DESK</small></span>
+    </a>
     <div class="tab-bar-inner">
-      <button class="tab-btn active" id="page-tab-orders" onclick="switchPage('orders', this)">
+      <button class="tab-btn active" id="page-tab-home" onclick="switchPage('home', this)">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        Home
+      </button>
+      <button class="tab-btn" id="page-tab-orders" onclick="switchPage('orders', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>
         Orders
       </button>
+      <a class="tab-btn tab-new" href="/new-order">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+        New order
+      </a>
       {% if is_admin %}
       <button class="tab-btn" id="page-tab-clients" onclick="switchPage('clients', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></svg>
         Clients
       </button>
       {% endif %}
-      <a class="tab-btn" href="/new-order">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-        New Order
-      </a>
       {% if can_view_team %}
       <button class="tab-btn" id="page-tab-team" onclick="switchPage('team', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>
@@ -290,66 +300,74 @@
   </nav>
 
   <main class="main">
-    <div id="page-orders">
-      <section class="step">
-        <div class="greeting-title" id="greetingTitle"></div>
-        <div class="greeting-sub">What would you like to do today? · {{ role_label }}</div>
-      </section>
-
-      {% if is_admin %}
-      <section>
-        <div class="section-label">Overview</div>
-        <div id="overviewRow" class="overview-row"></div>
-      </section>
-      <section>
-        <div class="section-label">Revenue Trends</div>
-        <div class="trend-card">
-          <div class="tab-bar-flat" id="trendTabs">
-            <button class="tab-btn-flat active" onclick="setTrendPeriod('month', this)">Month on Month</button>
-            <button class="tab-btn-flat" onclick="setTrendPeriod('quarter', this)">Quarter on Quarter</button>
-            <button class="tab-btn-flat" onclick="setTrendPeriod('year', this)">Year on Year</button>
-          </div>
-          <div id="trendChart" class="trend-chart"></div>
+    <div id="page-home">
+      <section class="home-hero">
+        <div>
+          <h1 class="greeting-title" id="greetingTitle"></h1>
+          <div class="greeting-sub">{{ role_label }} · <span id="todayLabel"></span></div>
+        </div>
+        <div class="page-actions">
+          <a class="btn-primary btn-lg btn-with-icon" href="/new-order"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> New order</a>
         </div>
       </section>
 
-      {% endif %}
+      <section class="home-kpis" style="margin-top:22px"><div id="overviewRow" class="overview-row"></div></section>
 
-      {% if is_admin %}
-      <section>
-        <div class="section-label">Quick Actions</div>
-        <div class="ops-list">
-          <button type="button" class="ops-row" onclick="openReportModal()">
-            <div class="ops-icon ops-yellow">
-              <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+      <div class="home-grid" id="homeGrid" style="margin-top:18px">
+        {% if is_admin %}
+        <section class="panel" data-panel="trend">
+          <div class="panel-head">
+            <h2 class="panel-title">Revenue</h2>
+            <div style="display:flex;align-items:center;gap:6px">
+              <div class="tab-bar-flat" id="trendTabs">
+                <button class="tab-btn-flat active" onclick="setTrendPeriod('month', this)">Monthly</button>
+                <button class="tab-btn-flat" onclick="setTrendPeriod('quarter', this)">Quarterly</button>
+                <button class="tab-btn-flat" onclick="setTrendPeriod('year', this)">Yearly</button>
+              </div>
+              <button type="button" class="panel-grip" data-grip aria-label="Move this panel (drag, or use the arrow keys)" title="Drag to rearrange"><svg class="icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button>
             </div>
-            <div>
-              <div class="ops-title">Download Excel Report</div>
-              <div class="ops-sub">Export current orders to a spreadsheet</div>
-            </div>
-          </button>
-        </div>
-      </section>
-      {% endif %}
-
-      <section class="step">
-        <div class="dash-title-row">
-          <div>
-            <div class="step-label" style="margin-bottom:2px">Orders</div>
-            <div class="dash-subtitle">{{ full_name }} · {{ role_label }}</div>
           </div>
-        </div>
+          <div class="trend-card"><div id="trendChart" class="trend-chart"></div></div>
+        </section>
+        <section class="panel" data-panel="sellers">
+          <div class="panel-head"><h2 class="panel-title">Top sellers</h2><button type="button" class="panel-grip" data-grip aria-label="Move this panel (drag, or use the arrow keys)" title="Drag to rearrange"><svg class="icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button></div>
+          <div id="homeSellers"></div>
+        </section>
+        {% endif %}
+        <section class="panel wide" data-panel="latest">
+          <div class="panel-head">
+            <h2 class="panel-title">Latest orders</h2>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="link-btn" onclick="switchPage('orders')">See all orders</button>
+              <button type="button" class="panel-grip" data-grip aria-label="Move this panel (drag, or use the arrow keys)" title="Drag to rearrange"><svg class="icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button>
+            </div>
+          </div>
+          <div id="homeLatest"></div>
+        </section>
+      </div>
+    </div>
 
+    <div id="page-orders" class="hidden">
+      <section class="page-head">
+        <div>
+          <h1 class="page-title">Orders</h1>
+          <div class="page-sub">{% if is_admin %}Every order across the business.{% else %}Your orders from the last 7 days.{% endif %}</div>
+        </div>
+        {% if is_admin %}
+        <div class="page-actions">
+          <button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>
+        </div>
+        {% endif %}
+      </section>
+      <section style="margin-top:18px">
         <div class="tab-bar-flat" id="groupTabs">
-          <button class="tab-btn-flat active" onclick="setGrouping('none', this)">All Orders</button>
+          <button class="tab-btn-flat active" onclick="setGrouping('none', this)">All</button>
           <button class="tab-btn-flat" onclick="setGrouping('today', this)">Today</button>
-          <button class="tab-btn-flat" onclick="setGrouping('client', this)">By Client</button>
+          <button class="tab-btn-flat" onclick="setGrouping('client', this)">By client</button>
         </div>
-
         <input id="dashSearch" class="search-input mt16" type="text"
-               placeholder="Search by client, city, or order no…" oninput="handleSearchInput(this.value)">
-
-
+               placeholder="Search by client, city or order number" oninput="handleSearchInput(this.value)">
+        <p class="swipe-hint mt16" id="swipeHint">Swipe an order left for quick actions.</p>
         <div id="ordersBox" class="mt16"></div>
         <div id="ordersPagination" class="mt8"></div>
       </section>
@@ -357,7 +375,8 @@
 
     {% if is_admin %}
     <div id="page-clients" class="hidden">
-      <section class="step">
+      <section class="page-head"><div><h1 class="page-title">Clients</h1><div class="page-sub">Businesses you sell to, grouped by city.</div></div></section>
+      <section class="step" style="margin-top:18px">
         <div class="step-label">Clients</div>
         <input id="clientSearch" class="search-input mt16" type="text"
                placeholder="Search by name, contact, phone, or GSTIN…" oninput="handleClientSearchInput(this.value)">
@@ -393,7 +412,8 @@
 
     {% if can_view_team %}
     <div id="page-team" class="hidden">
-      <section class="step">
+      <section class="page-head"><div><h1 class="page-title">Team</h1><div class="page-sub">Sales people and their regions.</div></div></section>
+      <section class="step" style="margin-top:18px">
         <div class="step-label">Sales Team</div>
         {% if is_admin %}
         <button id="addTeamBtn" type="button" class="btn-option btn-sm mt16" onclick="showAddTeamForm()">+ Add sales person</button>
@@ -477,7 +497,8 @@
 
     {% if is_admin %}
     <div id="page-mis" class="hidden">
-      <section class="step">
+      <section class="page-head"><div><h1 class="page-title">Sales MIS</h1><div class="page-sub">Flavours sold, by pack and period.</div></div></section>
+      <section class="step" style="margin-top:18px">
         <div class="mis-toolbar">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <div class="step-label" style="margin-bottom:0" id="misTitle">Daily Sales — MIS</div>
@@ -531,7 +552,8 @@
     </div>
 
     <div id="page-flavours" class="hidden">
-      <section class="step flavour-mgmt">
+      <section class="page-head"><div><h1 class="page-title">Flavours</h1><div class="page-sub">The catalogue, packs and regional prices.</div></div></section>
+      <section class="step flavour-mgmt" style="margin-top:18px">
         <div class="fm-toolbar">
           <div class="fm-toolbar-left">
             <div class="step-label" style="margin-bottom:0">Flavour Management</div>
@@ -784,18 +806,19 @@ function filteredOrders() {
 // so it's bookmarkable/shareable and the browser back/forward buttons work.
 // switchPage() (tab-bar clicks) pushes a new URL; popstate (back/forward)
 // re-activates a page without pushing again.
-const DASHBOARD_PAGES = ["orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis"];
+const DASHBOARD_PAGES = ["home", "orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis"];
 
 function _pageFromPath(path) {
   const seg = path.replace(/^\/+|\/+$/g, "");
-  return DASHBOARD_PAGES.includes(seg) ? seg : "orders";
+  return DASHBOARD_PAGES.includes(seg) ? seg : "home";
 }
 
 function activatePage(page, pushState) {
-  if (!DASHBOARD_PAGES.includes(page)) page = "orders";
+  if (!DASHBOARD_PAGES.includes(page)) page = "home";
   document.querySelectorAll(".tab-bar .tab-btn").forEach(b => b.classList.remove("active"));
-  const btn = document.getElementById("page-tab-" + page) || document.getElementById("page-tab-orders");
+  const btn = document.getElementById("page-tab-" + page) || document.getElementById("page-tab-home");
   if (btn) btn.classList.add("active");
+  document.getElementById("page-home").classList.toggle("hidden", page !== "home");
   document.getElementById("page-orders").classList.toggle("hidden", page !== "orders");
   const clientsPage = document.getElementById("page-clients");
   if (clientsPage) clientsPage.classList.toggle("hidden", page !== "clients");
@@ -818,9 +841,13 @@ function activatePage(page, pushState) {
   if (page === "dues") loadDues();
   if (page === "mis" && !_misLoaded) loadMIS();
   if (pushState) {
-    const path = page === "orders" ? "/" : "/" + page;
+    const path = page === "home" ? "/" : "/" + page;
     if (location.pathname !== path) history.pushState({page}, "", path);
   }
+  if (page === "home") renderHome();
+  const _ttl = document.querySelector("#page-" + page + " .page-title, #page-" + page + " .greeting-title");
+  if (_ttl && window.UI) UI.decode(_ttl);
+  window.scrollTo({top: 0});
 }
 
 function switchPage(page) {
@@ -899,7 +926,11 @@ function downloadReport() {
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
   const name = {{ (full_name.split(" ")[0] if full_name else user_email) | tojson }};
-  document.getElementById("greetingTitle").textContent = `Good ${part}, ${name}!`;
+  const g = document.getElementById("greetingTitle");
+  g.textContent = `Good ${part}, ${name}.`;
+  const t = document.getElementById("todayLabel");
+  if (t) t.textContent = new Date().toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"});
+  if (INITIAL_PAGE === "home") UI.decode(g);
 })();
 
 const STATUS_LABELS = {
@@ -950,23 +981,82 @@ async function loadOrders() {
   renderOrders();
 }
 
+let _homeOrders = [];
+const _rupees = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 function renderStats(orders) {
+  _homeOrders = orders;
   const el = document.getElementById("overviewRow");
   if (!el) return;
   const total = orders.length;
   const totalValue = orders.reduce((s, o) => s + o.total_amount, 0);
-  el.innerHTML = `
-    <div class="overview-card">
-      <div class="overview-icon">${icon("package", "icon-lg")}</div>
-      <div class="overview-label">Orders</div>
-      <div class="overview-value">${total}</div>
-    </div>
-    <div class="overview-card">
-      <div class="overview-icon">${icon("indian-rupee", "icon-lg")}</div>
-      <div class="overview-label">Total Value</div>
-      <div class="overview-value">${fmt(totalValue)}</div>
+  const waiting = orders.filter(o => o.status === "draft" || o.status === "pending_approval").length;
+  const now = new Date();
+  const monthValue = orders.reduce((s, o) => {
+    const d = new Date(o.created_at);
+    return (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) ? s + o.total_amount : s;
+  }, 0);
+  const kpi = (label, text, ic, lead) => `
+    <div class="overview-card${lead ? " kpi-lead" : ""}">
+      <div class="overview-icon">${icon(ic)}</div>
+      <div class="overview-label">${label}</div>
+      <div class="overview-value" data-odo-text="${escapeHtml(text)}">${escapeHtml(text)}</div>
     </div>`;
+  el.innerHTML =
+    kpi("Orders", String(total), "package", true) +
+    kpi("Order value", _rupees(totalValue), "indian-rupee") +
+    kpi("This month", _rupees(monthValue), "receipt") +
+    kpi("Waiting for approval", String(waiting), "hourglass");
+  UI.odoAll(el);
   if (IS_ADMIN) { renderTrend(orders); }
+  renderHome();
+}
+
+// Home-only panels: top sellers (avatar fan) and the latest-orders depth carousel.
+function renderHome() {
+  const orders = _homeOrders;
+  const homeVisible = !document.getElementById("page-home").classList.contains("hidden");
+  const sel = document.getElementById("homeSellers");
+  if (sel) {
+    const by = {};
+    orders.forEach(o => {
+      const n = o.salesperson_name;
+      if (!n || n === "—") return;
+      by[n] = (by[n] || 0) + o.total_amount;
+    });
+    const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    sel.innerHTML = top.length ? `
+      <div class="fan" tabindex="0" aria-label="Top sellers. Tap or hover to spread out.">
+        ${top.map(([n, v]) => `<div class="fan-item">${avatarHtml(n)}<span class="fan-tip">${escapeHtml(n)} · ${_rupees(v)}</span></div>`).join("")}
+      </div>
+      <div class="seller-list">
+        ${top.slice(0, 5).map(([n, v]) => `
+          <div class="seller-row"><span>${escapeHtml(n)}</span><span>${_rupees(v)}</span></div>`).join("")}
+      </div>` : `<div class="opt-muted">No sales yet</div>`;
+  }
+  const lat = document.getElementById("homeLatest");
+  if (lat && homeVisible) {
+    const recent = [...orders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 8);
+    if (!recent.length) { lat.innerHTML = `<div class="opt-muted">No orders yet. Create the first one with New order.</div>`; return; }
+    lat.innerHTML = `
+      <div class="depth">
+        <div class="depth-track" id="depthTrack">
+          ${recent.map(o => `
+            <button type="button" class="depth-card" onclick="openOrderFromHome(${o.id}, ${!!o.is_sample})">
+              <div class="dc-row"><span class="dc-no">${escapeHtml(o.order_no)}</span><span class="badge ${STATUS_CLASS[o.status] || "badge-gray"}">${STATUS_LABELS[o.status] || escapeHtml(o.status)}</span></div>
+              <div class="dc-client">${escapeHtml(o.client_name ?? "")}</div>
+              <div class="dc-amt">${_rupees(o.total_amount)}</div>
+            </button>`).join("")}
+        </div>
+      </div>
+      <div class="depth-dots" id="depthDots">${recent.map(() => "<i></i>").join("")}</div>`;
+    UI.depth(document.getElementById("depthTrack"), document.getElementById("depthDots"));
+  }
+}
+function openOrderFromHome(id, isSample) {
+  expandedOrderKey = null;
+  switchPage("orders");
+  toggleOrderLines(id, isSample);
+  setTimeout(() => document.querySelector(`[data-order-key="${orderKey(id, isSample)}"]`)?.scrollIntoView({behavior: "smooth", block: "center"}), 200);
 }
 
 // ── Revenue trends (Month on Month / Quarter on Quarter / Year on Year) ────
@@ -1109,7 +1199,14 @@ function orderRow(o) {
   const isOpen = expandedOrderKey === orderKey(o.id, o.is_sample);
   const orderDate = o.created_at ? new Date(o.created_at).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric"}) : "";
   const sampleBadge = o.is_sample ? `<span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:700;background:#fef3c7;color:#92400e;border-radius:4px;margin-left:6px;vertical-align:middle">SAMPLE</span>` : "";
+  const trayBtns = [
+    payAction ? `<button type="button" class="sw-pay" onclick="markPaid(${o.id})">${icon("receipt")}Mark paid</button>` : "",
+    completeAction ? `<button type="button" class="sw-done" onclick="markCompleted(${o.id})">${icon("check-check")}Complete</button>` : "",
+    canEdit ? `<button type="button" class="sw-edit" onclick="openEditOrder(${o.id}, event)">${icon("pencil")}Edit</button>` : "",
+  ].join("");
   return `
+    <div class="swipe-wrap">
+    ${trayBtns ? `<div class="swipe-tray">${trayBtns}</div>` : ""}
     <div class="dash-order-row">
       <div class="dash-order-main" data-order-key="${orderKey(o.id, o.is_sample)}" onclick="toggleOrderLines(${o.id}, ${!!o.is_sample})" style="cursor:pointer">
         <div class="dash-order-top">
@@ -1129,6 +1226,7 @@ function orderRow(o) {
       </div>
       ${isOpen ? orderLinesHtml(orderKey(o.id, o.is_sample)) : ""}
       ${isOpen && o.notes ? `<div class="order-comment mt8"><strong>Comments:</strong> ${escapeHtml(o.notes)}</div>` : ""}
+    </div>
     </div>`;
 }
 
@@ -1146,7 +1244,7 @@ function _setBusy(orderId) {
 function _clearBusy() { _actionInProgress = null; }
 
 async function putOnHold(orderId) {
-  if (!confirm("Put this order on hold?")) return;
+  if (!await UI.confirm("Put this order on hold?")) return;
   _setBusy(orderId);
   const res = await fetch(`/api/orders/${orderId}/put-on-hold`, {method: "POST"}).then(r => r.json());
   _clearBusy();
@@ -1155,7 +1253,7 @@ async function putOnHold(orderId) {
 }
 
 async function releaseHold(orderId) {
-  if (!confirm("Release this order from hold?")) return;
+  if (!await UI.confirm("Release this order from hold?")) return;
   _setBusy(orderId);
   const res = await fetch(`/api/orders/${orderId}/release-hold`, {method: "POST"}).then(r => r.json());
   _clearBusy();
@@ -1319,7 +1417,7 @@ async function approveOrder(orderId) {
 }
 
 async function rejectOrder(orderId) {
-  if (!confirm("Reject this order?")) return;
+  if (!await UI.confirm("Reject this order?")) return;
   const res = await fetch(`/api/dashboard/orders/${orderId}/reject`, {method: "POST"}).then(r => r.json());
   if (!res.ok) {
     alert(res.error || "Could not reject order");
@@ -1352,8 +1450,8 @@ function openClientImport() {
   document.getElementById("ciBackdrop").classList.add("open");
   document.getElementById("ciModal").classList.add("open");
 }
-function closeClientImport() {
-  if (_ci.running && !confirm("An import is running. Stop after the current batch and close?")) return;
+async function closeClientImport() {
+  if (_ci.running && !await UI.confirm("An import is running. Stop after the current batch and close?")) return;
   _ci.cancel = true;
   document.getElementById("ciBackdrop").classList.remove("open");
   document.getElementById("ciModal").classList.remove("open");
@@ -1718,7 +1816,7 @@ function clientRowHtml(c) {
     ? `<span class="badge badge-gray" title="Confirmed Unregistered/Consumer">Unregistered</span>` : "";
   const checked = selectedClients.has(c.id) ? "checked" : "";
   return `
-    <div class="option-btn" style="cursor:${IS_ADMIN ? "pointer" : "default"};display:flex;align-items:center;gap:8px">
+    <div class="option-btn" data-client-id="${c.id}" style="cursor:${IS_ADMIN ? "pointer" : "default"};display:flex;align-items:center;gap:8px">
       ${IS_ADMIN ? `<input type="checkbox" class="client-checkbox" ${checked} onclick="event.stopPropagation(); toggleSelectClient(${c.id})" title="Select">` : ""}
       <div style="flex:1;display:flex;align-items:center;justify-content:space-between" ${IS_ADMIN ? `onclick="toggleClient(${c.id})"` : ""}>
         <div class="person-row-left">
@@ -1925,7 +2023,7 @@ async function submitClientEdit(clientId) {
 }
 
 async function deleteClient(clientId, name) {
-  if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+  if (!await UI.confirm(`Delete "${name}"? This cannot be undone.`)) return;
   const res = await fetch(`/api/admin/clients/${clientId}`, {
     method: "DELETE",
   }).then(r => r.json());
@@ -1933,9 +2031,11 @@ async function deleteClient(clientId, name) {
     alert(res.error || "Could not delete client");
     return;
   }
+  await UI.collapse(document.querySelector(`[data-client-id="${clientId}"]`));
   clientsData = clientsData.filter(c => c.id !== clientId);
   expandedClient = null;
   renderClients();
+  UI.toast(`${name} deleted`);
 }
 
 function toggleSelectClient(id) {
@@ -1983,10 +2083,10 @@ function updateBulkBar() {
   }
 }
 
-function pickBulkCity(btn, city) {
+async function pickBulkCity(btn, city) {
   if (!selectedClients.size) return;
   const ids = [...selectedClients];
-  if (!confirm(`Move ${ids.length} client${ids.length > 1 ? "s" : ""} to ${city}?`)) return;
+  if (!await UI.confirm(`Move ${ids.length} client${ids.length > 1 ? "s" : ""} to ${city}?`)) return;
   btn.classList.add("active");
   fetch("/api/admin/clients/bulk-move", {
     method: "POST", headers: {"Content-Type": "application/json"},
@@ -2007,12 +2107,13 @@ function pickBulkCity(btn, city) {
 async function bulkDeleteClients() {
   const ids = [...selectedClients];
   if (!ids.length) return;
-  if (!confirm(`Delete ${ids.length} client${ids.length > 1 ? "s" : ""}? This cannot be undone.\n\nClients with existing orders cannot be deleted.`)) return;
+  if (!await UI.confirm(`Delete ${ids.length} client${ids.length > 1 ? "s" : ""}? This cannot be undone.\n\nClients with existing orders cannot be deleted.`)) return;
   const res = await fetch("/api/admin/clients/bulk-delete", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ client_ids: ids }),
   }).then(r => r.json());
   if (!res.ok) { alert(res.error || "Failed to delete clients"); return; }
+  await Promise.all(ids.map(id => UI.collapse(document.querySelector(`[data-client-id="${id}"]`))));
   clientsData = clientsData.filter(c => !selectedClients.has(c.id));
   selectedClients.clear();
   updateBulkBar();
@@ -2136,7 +2237,7 @@ function roleBadgeClass(role) {
 function teamMemberRow(t) {
   const phone = t.phone ? " · " + escapeHtml(t.phone) : "";
   return `
-    <div class="option-btn" style="cursor:default">
+    <div class="option-btn" data-staff-id="${t.id}" style="cursor:default">
       <div class="person-row-left">
         ${avatarHtml(t.full_name)}
         <div class="person-row-info">
@@ -2336,7 +2437,7 @@ async function submitEditTeamMember(staffId) {
 
 async function resetTeamMemberPassword(staffId) {
   const t = teamData.find(m => m.id === staffId);
-  if (!confirm(`Reset the password for ${t ? t.full_name : "this team member"}? They'll need to use the new one-time password to log in, and will be asked to set their own on next login.`)) return;
+  if (!await UI.confirm(`Reset the password for ${t ? t.full_name : "this team member"}? They'll need to use the new one-time password to log in, and will be asked to set their own on next login.`)) return;
   const res = await fetch(`/api/team/${staffId}/reset-password`, {method: "POST"}).then(r => r.json());
   if (!res.ok) {
     const errBox = document.getElementById("etError");
@@ -2349,7 +2450,7 @@ async function resetTeamMemberPassword(staffId) {
 
 async function deleteTeamMember(staffId) {
   const t = teamData.find(m => m.id === staffId);
-  if (!confirm(`Deactivate ${t ? t.full_name : "this team member"}? They will no longer be able to use the app.`)) return;
+  if (!await UI.confirm(`Deactivate ${t ? t.full_name : "this team member"}? They will no longer be able to use the app.`)) return;
   const res = await fetch(`/api/team/${staffId}`, {method: "DELETE"}).then(r => r.json());
   if (!res.ok) {
     const errBox = document.getElementById("etError");
@@ -2363,7 +2464,7 @@ async function deleteTeamMember(staffId) {
 
 async function hardDeleteTeamMember(staffId) {
   const t = teamData.find(m => m.id === staffId);
-  if (!confirm(`Permanently delete ${t ? t.full_name : "this team member"}? This cannot be undone. It only works if they have no orders, payments, or other history — otherwise deactivate them instead.`)) return;
+  if (!await UI.confirm(`Permanently delete ${t ? t.full_name : "this team member"}? This cannot be undone. It only works if they have no orders, payments, or other history — otherwise deactivate them instead.`)) return;
   const res = await fetch(`/api/team/${staffId}/permanent`, {method: "DELETE"}).then(r => r.json());
   if (!res.ok) {
     const errBox = document.getElementById("etError");
@@ -2372,6 +2473,7 @@ async function hardDeleteTeamMember(staffId) {
     return;
   }
   closeEditTeamForm();
+  await UI.collapse(document.querySelector(`[data-staff-id="${staffId}"]`));
   loadTeam();
 }
 
@@ -3005,7 +3107,7 @@ async function submitApproveStockRequest(requestId) {
 }
 
 async function submitRejectStockRequest(requestId) {
-  if (!confirm("Reject this stock request?")) return;
+  if (!await UI.confirm("Reject this stock request?")) return;
   const res = await fetch(`/api/stock-requests/${requestId}/reject`, {method: "POST"}).then(r => r.json());
   if (!res.ok) { alert(res.error || "Could not reject request"); return; }
   loadStockRequests();
@@ -3236,7 +3338,7 @@ function updateBulkUI() {
 async function bulkDeleteFlavours() {
   const n = selectedFlavourIds.size;
   if (!n) return;
-  if (!confirm(`Discontinue ${n} flavour${n > 1 ? "s" : ""}? Their SKUs will also be discontinued. Past orders are kept.`)) return;
+  if (!await UI.confirm(`Discontinue ${n} flavour${n > 1 ? "s" : ""}? Their SKUs will also be discontinued. Past orders are kept.`)) return;
   const res = await fetch("/api/admin/flavours/bulk-delete", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({ids: [...selectedFlavourIds]}),
@@ -3460,8 +3562,8 @@ async function setSkuStatus(skuId, status) {
   loadFlavours();
 }
 
-function removeSku(skuId) {
-  if (!confirm("Remove this SKU? It will stop appearing as orderable, but past orders are kept.")) return;
+async function removeSku(skuId) {
+  if (!await UI.confirm("Remove this SKU? It will stop appearing as orderable, but past orders are kept.")) return;
   setSkuStatus(skuId, "inactive");
 }
 
@@ -3532,7 +3634,8 @@ function _openDeepLinkedOrder() {
 
 loadOrders().then(_openDeepLinkedOrder);
 loadTeam();
-if (INITIAL_PAGE !== "orders") activatePage(INITIAL_PAGE, false);
+if (INITIAL_PAGE !== "home") activatePage(INITIAL_PAGE, false);
+UI.dragLift(document.getElementById("homeGrid"), "icestasy_home_panels");
 </script>
 </body>
 </html>

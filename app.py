@@ -297,7 +297,7 @@ def _render_dashboard(initial_page):
 
 @app.route("/")
 def index():
-    return _render_dashboard("orders")
+    return _render_dashboard("home")
 
 
 for _tab in DASHBOARD_TABS:
@@ -310,6 +310,7 @@ def new_order():
     role = session.get("role")
     return render_template("index.html", user_email=session.get("user_email"),
                             full_name=session.get("full_name"), role=role,
+                            role_label=ROLE_LABELS.get(role, role),
                             is_admin=role in BROAD_VIEW_ROLES,
                             can_view_team=role in BROAD_VIEW_ROLES)
 

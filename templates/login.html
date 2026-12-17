@@ -9,16 +9,21 @@
 <link rel="apple-touch-icon" href="/static/logo1.jpeg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#4F1964">
+<script>try{var _t=localStorage.getItem("icestasy_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",_t)}catch(e){}</script>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Lora:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/ui.css">
+<script src="/static/ui.js"></script>
 </head>
 <body class="login-body">
+<button type="button" class="theme-btn login-theme" onclick="UI.toggleTheme(event)" aria-label="Switch between light and dark"><svg class="icon t-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg class="icon t-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
 <div class="login-card">
   <div class="login-badge">
     <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 11 4.08 10.35a1 1 0 0 0 1.84 0L17 11"/><path d="M17 7A5 5 0 0 0 7 7"/><path d="M17 7a2 2 0 0 1 0 4H7a2 2 0 0 1 0-4"/></svg>
   </div>
   <h1 class="login-title">Icestasy Order Desk</h1>
-  <p class="login-sub">Sign in to your account</p>
+  <p class="login-sub">Sign in to place and track orders.</p>
 
   {% if error %}
   <div class="opt-error login-error">{{ error }}</div>
@@ -31,7 +36,7 @@
     <label class="login-label mt8" for="password">Password</label>
     <input class="search-input" id="password" name="password" type="password" required autocomplete="current-password">
 
-    <button class="btn-primary mt16" type="submit">Sign In</button>
+    <button class="btn-primary mt16" type="submit">Sign in</button>
   </form>
 </div>
 </body>
