@@ -689,6 +689,7 @@ function icon(name, cls) {
 }
 
 const IS_ADMIN = {{ "true" if is_admin else "false" }};
+const IS_SUPER_ADMIN = {{ "true" if role == "admin" else "false" }};
 const IS_STRICT_ADMIN = {{ "true" if role == 'admin' else "false" }};
 const CAN_VIEW_TEAM = {{ "true" if can_view_team else "false" }};
 const ROLE_LABELS = {{ role_labels_json | safe }};
@@ -1150,6 +1151,7 @@ const orderKey = (orderId, isSample) => (isSample ? "s" : "o") + orderId;
 async function toggleOrderLines(orderId, isSample) {
   const key = orderKey(orderId, isSample);
   expandedOrderKey = expandedOrderKey === key ? null : key;
+  if (expandedOrderKey && !isSample && IS_ADMIN && creditCache[orderId] === undefined) loadCreditNotes(orderId);
   if (expandedOrderKey && !orderLinesCache[key]) {
     orderLinesCache[key] = "loading";
     renderOrders();
@@ -1180,6 +1182,116 @@ function orderLinesHtml(key) {
           </tr>`).join("")}
       </tbody>
     </table>`;
+}
+
+// ── Credit notes: post-invoice discounts, settled by a numbered credit note ──
+// A credit note reduces what the client owes; it does not reverse GST.
+const creditCache = {};
+const CN_ELIGIBLE = new Set(["approved", "confirmed", "in_production", "dispatched", "delivered", "invoiced", "unpaid", "partially_paid", "paid"]);
+async function loadCreditNotes(orderId) {
+  creditCache[orderId] = "loading";
+  try {
+    const r = await fetch(`/api/dashboard/orders/${orderId}/credit-notes`).then(x => x.json());
+    creditCache[orderId] = r.ok ? r : { credit_notes: [], error: r.error || "Could not load credit notes" };
+  } catch (_) { creditCache[orderId] = { credit_notes: [], error: "Could not load credit notes" }; }
+  renderOrders();
+}
+function creditNotesHtml(o) {
+  if (!CN_ELIGIBLE.has(o.status)) return "";
+  const c = creditCache[o.id];
+  if (c === undefined || c === "loading") return `<div class="cn-box mt8"><div class="cn-head"><b>Credit notes</b></div><div class="opt-muted">Loading…</div></div>`;
+  const rows = (c.credit_notes || []).map(n => `
+    <div class="cn-row${n.status === "cancelled" ? " cn-void" : ""}">
+      <span class="cn-no">${escapeHtml(n.cn_no)}</span>
+      <span class="cn-meta">${new Date(n.created_at).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric"})} · ${escapeHtml(n.reason)}${n.status === "cancelled" ? " · cancelled" : ""}</span>
+      <span class="cn-amt">${fmt(n.amount)}${n.discount_pct != null ? ` <small>(${Number(n.discount_pct).toFixed(1).replace(/\.0$/, "")}%)</small>` : ""}</span>
+      <span class="cn-act">
+        <a class="btn-option btn-sm" href="/api/credit-notes/${n.id}/pdf">PDF</a>
+        ${IS_SUPER_ADMIN && n.status === "issued" ? `<button type="button" class="btn-option btn-sm" onclick="cancelCreditNote(${n.id}, ${o.id})">Cancel</button>` : ""}
+      </span>
+    </div>`).join("");
+  const canIssue = IS_SUPER_ADMIN && (c.remaining || 0) > 0.005;
+  return `
+    <div class="cn-box mt8">
+      <div class="cn-head"><b>Credit notes</b>${canIssue ? `<button type="button" class="btn-option btn-sm" onclick="openCreditNote(${o.id})">Issue credit note</button>` : ""}</div>
+      ${c.error ? `<div class="opt-error">${escapeHtml(c.error)}</div>` : ""}
+      ${rows || `<div class="opt-muted">No credit notes on this invoice.</div>`}
+    </div>`;
+}
+function _cnDialog(innerHtml) {
+  const wrap = document.createElement("div");
+  wrap.className = "ui-confirm"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
+  wrap.innerHTML = `<div class="ui-confirm-card">${innerHtml}</div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.addEventListener("click", e => { if (e.target === wrap) close(); });
+  wrap.querySelector("[data-cancel]").addEventListener("click", close);
+  return { wrap, close };
+}
+async function openCreditNote(orderId) {
+  const c = creditCache[orderId];
+  if (!c || c === "loading") return;
+  const base = c.base_amount, remaining = c.remaining;
+  const { wrap, close } = _cnDialog(`
+    <h3>Issue credit note</h3>
+    <p>Discount agreed after invoicing. It reduces what the client owes and does not change the GST on the invoice.</p>
+    <div class="cn-form">
+      <div class="seg"><button type="button" class="tab-btn-flat active" data-mode="pct">Percentage</button><button type="button" class="tab-btn-flat" data-mode="amount">Fixed amount</button></div>
+      <label class="rpt-label" id="cnLabel">Discount % of invoice value (${fmt(base)})</label>
+      <input id="cnValue" class="search-input" type="number" min="0" step="0.01" value="${c.default_pct}">
+      <label class="rpt-label">Reason</label>
+      <input id="cnReason" class="search-input" list="cnReasons" maxlength="140" placeholder="e.g. Chain deal, Volume, Settlement">
+      <datalist id="cnReasons"><option value="Chain deal"><option value="Volume discount"><option value="Settlement discount"><option value="Quality adjustment"></datalist>
+      <div class="cn-preview" id="cnPreview"></div>
+    </div>
+    <div class="ui-confirm-actions"><button type="button" class="btn-option" data-cancel>Cancel</button><button type="button" class="btn-primary" id="cnIssue">Issue credit note</button></div>`);
+  let mode = "pct";
+  const val = wrap.querySelector("#cnValue"), prev = wrap.querySelector("#cnPreview"), issue = wrap.querySelector("#cnIssue");
+  const amountNow = () => { const v = parseFloat(val.value); if (!(v > 0)) return 0; return mode === "pct" ? Math.round(base * v) / 100 : v; };
+  function refresh() {
+    const a = amountNow();
+    const over = a > remaining + 0.005;
+    const warn = mode === "pct" && parseFloat(val.value) > 10 ? " Above the usual 10%." : "";
+    prev.innerHTML = a > 0
+      ? `Credit <b>${fmt(a)}</b>${over ? ` <span class="cn-bad">exceeds the ${fmt(remaining)} still available on this invoice</span>` : ` · ${fmt(Math.max(0, remaining - a))} of the invoice value stays payable.${warn}`}`
+      : "Enter a percentage or amount";
+    issue.disabled = !(a > 0) || over;
+  }
+  wrap.querySelectorAll(".seg [data-mode]").forEach(b => b.addEventListener("click", () => {
+    mode = b.dataset.mode;
+    wrap.querySelectorAll(".seg [data-mode]").forEach(x => x.classList.toggle("active", x === b));
+    wrap.querySelector("#cnLabel").textContent = mode === "pct" ? `Discount % of invoice value (${fmt(base)})` : "Credit amount (₹)";
+    val.value = mode === "pct" ? c.default_pct : "";
+    refresh(); val.focus();
+  }));
+  val.addEventListener("input", refresh); refresh(); val.focus(); val.select();
+  issue.addEventListener("click", async () => {
+    const reason = wrap.querySelector("#cnReason").value.trim();
+    if (!reason) { UI.toast("Add a reason for the credit note", { type: "error" }); wrap.querySelector("#cnReason").focus(); return; }
+    issue.disabled = true; issue.textContent = "Issuing…";
+    const body = { reason }; body[mode === "pct" ? "pct" : "amount"] = parseFloat(val.value);
+    const r = await fetch(`/api/dashboard/orders/${orderId}/credit-notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ ok: false, error: "Could not reach the server" }));
+    if (!r.ok) { UI.toast(r.error || "Could not issue the credit note", { type: "error" }); issue.disabled = false; issue.textContent = "Issue credit note"; return; }
+    close();
+    UI.toast(`${r.credit_note.cn_no} issued\n${fmt(r.credit_note.amount)} credited against ${r.credit_note.order_no}`, { type: "success" });
+    loadCreditNotes(orderId);
+  });
+}
+function cancelCreditNote(cnId, orderId) {
+  const { wrap, close } = _cnDialog(`
+    <h3>Cancel credit note</h3>
+    <p>The number stays in the series, marked cancelled. The client will owe the amount again.</p>
+    <label class="rpt-label">Reason</label>
+    <input id="cnCancelReason" class="search-input" maxlength="140" placeholder="Why is it being cancelled?">
+    <div class="ui-confirm-actions"><button type="button" class="btn-option" data-cancel>Keep it</button><button type="button" class="btn-primary danger" id="cnDoCancel">Cancel credit note</button></div>`);
+  wrap.querySelector("#cnCancelReason").focus();
+  wrap.querySelector("#cnDoCancel").addEventListener("click", async () => {
+    const reason = wrap.querySelector("#cnCancelReason").value.trim();
+    if (!reason) { UI.toast("Add a reason to cancel", { type: "error" }); return; }
+    const r = await fetch(`/api/credit-notes/${cnId}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) }).then(x => x.json()).catch(() => ({ ok: false, error: "Could not reach the server" }));
+    if (!r.ok) { UI.toast(r.error || "Could not cancel the credit note", { type: "error" }); return; }
+    close(); UI.toast("Credit note cancelled", { type: "success" }); loadCreditNotes(orderId);
+  });
 }
 
 function orderRow(o) {
@@ -1226,6 +1338,7 @@ function orderRow(o) {
         ${completeAction}
       </div>
       ${isOpen ? orderLinesHtml(orderKey(o.id, o.is_sample)) : ""}
+      ${isOpen && !o.is_sample && IS_ADMIN ? creditNotesHtml(o) : ""}
       ${isOpen && o.notes ? `<div class="order-comment mt8"><strong>Comments:</strong> ${escapeHtml(o.notes)}</div>` : ""}
     </div>
     </div>`;

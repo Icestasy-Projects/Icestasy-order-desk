@@ -66,7 +66,7 @@ ROLE_LABELS_JSON = json.dumps(ROLE_LABELS)
 # tally_api_key_required below, not by the session-cookie gate every other
 # /api/ route goes through.
 TALLY_API_KEY = os.environ.get("TALLY_API_KEY")
-TALLY_ENDPOINTS = {"api_tally_sales"}
+TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes"}
 
 
 @lru_cache(maxsize=1)
@@ -1254,6 +1254,78 @@ def api_order_invoice(order_id):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+def _admin_only(view):
+    """Credit notes move money: issuing or cancelling one is for admins only (region heads can view)."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("role") != "admin":
+            return jsonify({"ok": False, "error": "Only an admin can issue or cancel credit notes"}), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.route("/api/dashboard/orders/<int:order_id>/credit-notes")
+@broad_view_required
+def api_list_credit_notes(order_id):
+    from order_engine import list_credit_notes, credit_note_context
+    try:
+        return jsonify({"ok": True, "credit_notes": list_credit_notes(order_id), **credit_note_context(order_id)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/dashboard/orders/<int:order_id>/credit-notes", methods=["POST"])
+@_admin_only
+def api_issue_credit_note(order_id):
+    from order_engine import issue_credit_note
+    body = request.get_json(silent=True) or {}
+    try:
+        cn = issue_credit_note(order_id, body.get("reason"), session["user_id"], role=session.get("role"),
+                               pct=body.get("pct"), amount=body.get("amount"))
+        return jsonify({"ok": True, "credit_note": cn})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/credit-notes/<int:cn_id>/cancel", methods=["POST"])
+@_admin_only
+def api_cancel_credit_note(cn_id):
+    from order_engine import cancel_credit_note
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"ok": True, "credit_note": cancel_credit_note(cn_id, body.get("reason"), session["user_id"])})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/credit-notes/<int:cn_id>/pdf")
+@broad_view_required
+def api_credit_note_pdf(cn_id):
+    from credit_notes import build_credit_note_pdf
+    try:
+        buf, filename = build_credit_note_pdf(cn_id, role=session.get("role"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+@app.route("/api/tally/credit-notes")
+@tally_api_key_required
+def api_tally_credit_notes():
+    from order_engine import list_tally_credit_notes
+    try:
+        notes = list_tally_credit_notes(from_date=request.args.get("from_date"), to_date=request.args.get("to_date"))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"creditNotes": notes})
 
 
 @app.route("/api/tally/sales")

@@ -120,9 +120,14 @@ def _client_ledger(sb, client_id: int, as_of_iso: str) -> dict:
             .order("received_at", desc=True).execute().data
         )
     total_paid = sum(float(p["amount"]) for p in payments)
+    total_credit = 0.0
+    if order_ids:
+        total_credit = sum(float(c["amount"]) for c in (
+            sb.schema("sales").from_("credit_notes").select("amount")
+            .in_("order_id", order_ids).eq("status", "issued").lte("created_at", as_of_iso).execute().data))
     last_payment = payments[0] if payments else None
     return {
-        "balance": total_invoiced - total_paid,
+        "balance": total_invoiced - total_paid - total_credit,
         "last_payment_amount": float(last_payment["amount"]) if last_payment else None,
         "last_payment_date": last_payment["received_at"] if last_payment else None,
     }
