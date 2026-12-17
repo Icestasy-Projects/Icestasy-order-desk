@@ -7,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from postgrest.exceptions import APIError
 from order_status import (APPROVED, BILLABLE, CANCELLED, CANCELLED_LIKE, COMPLETION_BLOCKED,
-                          FINAL_FOR_APPROVAL, PENDING)
+                          DELIVERED, FINAL_FOR_APPROVAL, PENDING, statuses_for)
 from sku_data import MOCK_PRICES, ACTIVE_SKUS
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
@@ -1074,6 +1074,11 @@ def update_order(order_id: int, lines: list, user_id: int,
     existing = order.data[0]
     if existing["status"] in ("cancelled", "rejected"):
         raise ValueError(f"Cannot edit — order is {existing['status']}")
+    # Once an order is completed it has been delivered and invoiced: changing it would silently
+    # change a tax invoice. A later discount is a credit note; a mistake means cancel and re-enter.
+    if existing["status"] in COMPLETED_STATUSES:
+        raise ValueError("Completed orders can't be edited. Issue a credit note for a discount, "
+                         "or ask an admin to cancel and re-enter the order.")
 
     if not lines:
         raise ValueError("At least one order line is required")
@@ -1204,6 +1209,8 @@ def mark_payment_received(order_id: int, received_by: int, role: str | None = No
     return res.data[0]
 
 
+# Delivered, including the legacy values that mean delivered (unpaid / partially_paid / paid).
+COMPLETED_STATUSES = statuses_for(DELIVERED)
 _TERMINAL_ORDER_STATUSES = FINAL_FOR_APPROVAL
 _COMPLETABLE_BLOCKED_STATUSES = COMPLETION_BLOCKED
 

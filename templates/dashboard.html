@@ -1187,6 +1187,7 @@ function orderLinesHtml(key) {
 // ── Credit notes: post-invoice discounts, settled by a numbered credit note ──
 // A credit note reduces what the client owes; it does not reverse GST.
 const creditCache = {};
+const COMPLETED_STATUSES = new Set(["delivered", "unpaid", "partially_paid", "paid"]);
 const CN_ELIGIBLE = new Set(["approved", "confirmed", "in_production", "dispatched", "delivered", "invoiced", "unpaid", "partially_paid", "paid"]);
 async function loadCreditNotes(orderId) {
   creditCache[orderId] = "loading";
@@ -1229,8 +1230,11 @@ function _cnDialog(innerHtml) {
   return { wrap, close };
 }
 async function openCreditNote(orderId) {
+  if (creditCache[orderId] === undefined || creditCache[orderId] === "loading") await loadCreditNotes(orderId);
   const c = creditCache[orderId];
   if (!c || c === "loading") return;
+  if (c.error) { UI.toast(c.error, { type: "error" }); return; }
+  if (!(c.remaining > 0.005)) { UI.toast("This invoice is already fully credited", { type: "error" }); return; }
   const base = c.base_amount, remaining = c.remaining;
   const { wrap, close } = _cnDialog(`
     <h3>Issue credit note</h3>
@@ -1304,9 +1308,13 @@ function orderRow(o) {
     ? `<button class="btn-option btn-sm" onclick="markPaid(${o.id})">Mark Paid</button>` : "";
   const completeAction = (IS_ADMIN && isApproved)
     ? `<button class="btn-option btn-sm" onclick="markCompleted(${o.id})">${icon("check-check")} Mark Completed</button>` : "";
-  const canEdit = IS_ADMIN && !o.is_sample && o.status !== "cancelled" && o.status !== "rejected";
+  // A completed order is a delivered, invoiced sale: no editing. A later discount is a credit note.
+  const isCompleted = COMPLETED_STATUSES.has(o.status);
+  const canEdit = IS_ADMIN && !o.is_sample && o.status !== "cancelled" && o.status !== "rejected" && !isCompleted;
+  const canCredit = IS_SUPER_ADMIN && !o.is_sample && isCompleted;
   const editAction = canEdit
-    ? `<button class="btn-edit-order" onclick="openEditOrder(${o.id}, event)" title="Edit order">${icon("pencil")}</button>` : "";
+    ? `<button class="btn-edit-order" onclick="openEditOrder(${o.id}, event)" title="Edit order">${icon("pencil")}</button>`
+    : (canCredit ? `<button class="btn-option btn-sm" onclick="openCreditNote(${o.id})">Credit note</button>` : "");
   // client_name sometimes already embeds the locality (e.g. "Banana Leaf - Santacruz West") — don't repeat it.
   const showPlace = o.place !== "—" && !o.client_name.toLowerCase().includes(o.place.toLowerCase());
   const isOpen = expandedOrderKey === orderKey(o.id, o.is_sample);
@@ -1316,6 +1324,7 @@ function orderRow(o) {
     payAction ? `<button type="button" class="sw-pay" onclick="markPaid(${o.id})">${icon("receipt")}Mark paid</button>` : "",
     completeAction ? `<button type="button" class="sw-done" onclick="markCompleted(${o.id})">${icon("check-check")}Complete</button>` : "",
     canEdit ? `<button type="button" class="sw-edit" onclick="openEditOrder(${o.id}, event)">${icon("pencil")}Edit</button>` : "",
+    canCredit ? `<button type="button" class="sw-edit" onclick="openCreditNote(${o.id})">${icon("receipt")}Credit note</button>` : "",
   ].join("");
   return `
     <div class="swipe-wrap">
