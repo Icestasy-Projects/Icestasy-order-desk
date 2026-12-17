@@ -220,6 +220,28 @@ def login():
     return redirect(url_for("index"))
 
 
+def _asset_version() -> str:
+    """Short hash of the shared CSS/JS so browsers fetch new files after a deploy
+    instead of using a day-old cached copy."""
+    import hashlib
+    h = hashlib.md5()
+    for name in ("ui.css", "ui.js"):
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", name), "rb") as f:
+                h.update(f.read())
+        except OSError:
+            pass
+    return h.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
+
+
+@app.context_processor
+def _inject_asset_version():
+    return {"asset_v": ASSET_VERSION}
+
+
 @app.after_request
 def add_no_cache_headers(response):
     # Prevent the browser's back/forward cache from showing a stale login or
