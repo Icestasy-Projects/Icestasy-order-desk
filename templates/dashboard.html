@@ -352,7 +352,7 @@
       <section class="page-head">
         <div>
           <h1 class="page-title">Orders</h1>
-          <div class="page-sub">{% if is_admin %}Every order across the business.{% else %}Your orders from the last 7 days.{% endif %}</div>
+          <div class="page-sub">{% if is_admin %}Every order across the business.{% else %}Your orders from the last 30 days.{% endif %}</div>
         </div>
         {% if is_admin %}
         <div class="page-actions">
@@ -975,7 +975,7 @@ async function loadOrders() {
   let filtered = data.orders || [];
   if (!IS_ADMIN) {
     const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - 7);
+    cutoff.setDate(cutoff.getDate() - 30);
     filtered = filtered.filter(o => new Date(o.created_at) >= cutoff);
   }
   allOrders = filtered;
