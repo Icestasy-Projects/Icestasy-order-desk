@@ -2821,3 +2821,59 @@ def credit_note_context(order_id: int) -> dict:
     credited = round(credit_totals_by_order([order_id]).get(order_id, 0.0), 2)
     return {"base_amount": base, "credited": credited, "remaining": round(base - credited, 2),
             "default_pct": CREDIT_NOTE_DEFAULT_PCT}
+
+
+def list_credit_notes_all(from_date: str | None = None, to_date: str | None = None,
+                          status: str | None = None, client_q: str | None = None) -> dict:
+    """Every credit note with its order, client and who issued it, newest first, plus totals.
+    to_date is inclusive (the Tally feed's is exclusive)."""
+    sb = _sb()
+    end = None
+    if to_date:
+        end = (date.fromisoformat(to_date.strip()) + timedelta(days=1)).isoformat()
+
+    def build(start, stop):
+        q = (sb.schema("sales").from_("credit_notes")
+             .select("id, cn_no, order_id, discount_pct, amount, reason, status, created_at, cancelled_at, cancel_reason, "
+                     "orders(order_no, created_at), clients(business_name, city), "
+                     "issuer:users!credit_notes_created_by_fkey(full_name)")
+             .order("created_at", desc=True).order("id", desc=True))
+        if from_date:
+            q = q.gte("created_at", _ist_day_start(from_date))
+        if end:
+            q = q.lt("created_at", _ist_day_start(end))
+        if status in ("issued", "cancelled"):
+            q = q.eq("status", status)
+        return q.range(start, stop)
+
+    needle = (client_q or "").strip().lower()
+    notes = []
+    for r in _fetch_all_pages(build):
+        o, c = r.get("orders") or {}, r.get("clients") or {}
+        row = {
+            "id": r["id"], "cn_no": r["cn_no"], "order_id": r["order_id"], "order_no": o.get("order_no", ""),
+            "invoice_date": o.get("created_at"), "client_name": c.get("business_name", ""), "city": c.get("city") or "",
+            "discount_pct": float(r["discount_pct"]) if r.get("discount_pct") is not None else None,
+            "amount": float(r["amount"]), "reason": r["reason"], "status": r["status"],
+            "created_at": r["created_at"], "cancel_reason": r.get("cancel_reason"),
+            "issued_by": (r.get("issuer") or {}).get("full_name", ""),
+        }
+        if needle and needle not in f"{row['client_name']} {row['order_no']} {row['cn_no']} {row['reason']}".lower():
+            continue
+        notes.append(row)
+    issued = [n for n in notes if n["status"] == "issued"]
+    return {"notes": notes, "totals": {
+        "count": len(notes), "issued_count": len(issued), "cancelled_count": len(notes) - len(issued),
+        "issued_amount": round(sum(n["amount"] for n in issued), 2)}}
+
+
+def credit_note_summary() -> dict:
+    """{order_id: {"count": n, "total": amount}} over issued credit notes, for the order-list marker."""
+    sb = _sb()
+    out: dict = {}
+    for r in _fetch_all_pages(lambda a, b: (sb.schema("sales").from_("credit_notes").select("order_id, amount")
+                                            .eq("status", "issued").order("id").range(a, b))):
+        e = out.setdefault(r["order_id"], {"count": 0, "total": 0.0})
+        e["count"] += 1
+        e["total"] = round(e["total"] + float(r["amount"]), 2)
+    return out

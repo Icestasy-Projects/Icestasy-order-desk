@@ -609,3 +609,46 @@ def build_clients_workbook(clients: list) -> io.BytesIO:
     wb.save(buf)
     buf.seek(0)
     return buf
+
+
+CREDIT_NOTE_COLUMNS = ["Credit Note No", "Date", "Status", "Client", "City", "Invoice No", "Invoice Date",
+                       "Discount %", "Amount", "Reason", "Issued By", "Cancel Reason"]
+CREDIT_NOTE_COLUMN_WIDTHS = [18, 14, 12, 30, 14, 18, 14, 12, 14, 30, 20, 30]
+
+
+def build_credit_notes_workbook(notes: list, subtitle: str = "") -> io.BytesIO:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Credit notes"
+    generated = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+    last = get_column_letter(len(CREDIT_NOTE_COLUMNS))
+    _sheet_header(ws, "Icestasy Order Desk — Credit Notes",
+                  f"Generated {generated} · {len(notes)} credit notes{(' · ' + subtitle) if subtitle else ''}", last)
+    for col, title in enumerate(CREDIT_NOTE_COLUMNS, start=1):
+        cell = ws.cell(row=1, column=col, value=title)
+        cell.font = HEADER_FONT
+        cell.fill = BRAND_FILL
+        cell.alignment = Alignment(horizontal="center")
+    row = 2
+    for n in notes:
+        values = [n["cn_no"], _format_date(n["created_at"]), n["status"].title(), n["client_name"], n["city"],
+                  n["order_no"], _format_date(n["invoice_date"]) if n.get("invoice_date") else "",
+                  n["discount_pct"], n["amount"], n["reason"], n["issued_by"], n.get("cancel_reason") or ""]
+        for col, v in enumerate(values, start=1):
+            ws.cell(row=row, column=col, value=v)
+        ws.cell(row=row, column=9).number_format = "#,##0.00"
+        row += 1
+    total_issued = sum(n["amount"] for n in notes if n["status"] == "issued")
+    ws.cell(row=row, column=8, value="Total issued").font = Font(bold=True)
+    c = ws.cell(row=row, column=9, value=round(total_issued, 2))
+    c.font = Font(bold=True)
+    c.number_format = "#,##0.00"
+    for col, width in enumerate(CREDIT_NOTE_COLUMN_WIDTHS, start=1):
+        ws.column_dimensions[get_column_letter(col)].width = width
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{last}{max(row - 1, 1)}"
+    _neutralize_formulas(wb)
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
