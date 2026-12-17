@@ -336,3 +336,28 @@ document.addEventListener("DOMContentLoaded", function () {
   if (!box || !hint) return;
   new MutationObserver(function () { hint.classList.toggle("has-actions", !!box.querySelector(".swipe-tray")); }).observe(box, { childList: true, subtree: true });
 });
+
+/* ── Loading feedback: top progress bar while requests run, busy state on sign-in ── */
+(function () {
+  var bar = null, active = 0, timer = null;
+  function ensure() { if (bar) return bar; bar = document.createElement("div"); bar.className = "topbar"; document.body.appendChild(bar); return bar; }
+  function start() { active++; if (active > 1) return; clearTimeout(timer); var b = ensure(); b.className = "topbar run"; }
+  function end() { active = Math.max(0, active - 1); if (active) return; var b = ensure(); b.className = "topbar done"; timer = setTimeout(function () { b.className = "topbar"; }, 400); }
+  var orig = window.fetch;
+  if (orig) window.fetch = function () {
+    var args = arguments, url = String(args[0] && args[0].url || args[0] || "");
+    if (url.indexOf("/api/") === -1) return orig.apply(this, args);
+    document.body && start();
+    return orig.apply(this, args).then(function (r) { end(); return r; }, function (e) { end(); throw e; });
+  };
+  document.addEventListener("submit", function (e) {
+    var f = e.target, label = f.getAttribute && f.getAttribute("data-busy"); if (!label) return;
+    var b = f.querySelector('button[type="submit"]'); if (!b) return;
+    setTimeout(function () { b.disabled = true; b.classList.add("is-busy"); b.textContent = label + "…"; }, 0);
+  });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) document.querySelectorAll("button.is-busy").forEach(function (b) { b.disabled = false; b.classList.remove("is-busy"); }); });
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[href^='/']"); if (!a || a.target || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
+    if (document.body) { ensure().className = "topbar run"; }
+  });
+})();

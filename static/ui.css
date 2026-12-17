@@ -529,3 +529,20 @@ select, option { background: var(--white); color: var(--slate-900); }
 
 /* KPI cards fill the row whether there are 3 or 4 */
 @media (min-width: 760px) { .home-kpis { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); } }
+
+/* ── Loading feedback ──────────────────────────────────────────────── */
+.topbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 600; background: linear-gradient(90deg, var(--brand), var(--ripple)); transform: scaleX(0); transform-origin: left; opacity: 0; pointer-events: none; }
+.topbar.run { opacity: 1; transform: scaleX(.85); transition: transform 8s cubic-bezier(.1,.7,.2,1); }
+.topbar.done { opacity: 0; transform: scaleX(1); transition: transform .2s, opacity .35s .15s; }
+.btn-primary.is-busy { opacity: .75; cursor: progress; position: relative; }
+
+/* ── Logo: larger and prominent ────────────────────────────────────── */
+.brand-logo { width: 52px; height: 46px; padding: 3px 5px; border-radius: 12px; object-fit: contain; }
+.brand-text strong { font-size: 18px; }
+@media (min-width: 960px) {
+  .side-brand { flex-direction: column; align-items: stretch; gap: 10px; padding: 0 0 22px; }
+  .side-logo { display: grid; place-items: center; background: #fff; border-radius: 22px; padding: 14px 18px; box-shadow: 0 10px 28px -12px rgba(0,0,0,.45); transition: transform .3s var(--ease); }
+  .side-brand:hover .side-logo { transform: translateY(-2px) rotate(-1deg); }
+  .side-logo img { width: 100%; max-width: 168px; height: auto; display: block; }
+  .side-brand small { text-align: center; font-size: 11.5px; letter-spacing: .32em; opacity: .75; margin: 0; }
+}

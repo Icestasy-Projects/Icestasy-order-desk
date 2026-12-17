@@ -11,7 +11,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <meta name="theme-color" content="#4F1964">
 <script>try{var _t=localStorage.getItem("icestasy_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",_t)}catch(e){}</script>
-<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Lora:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Lora:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Lora:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/searchable-select.js"></script>
 <script src="/static/ui.js"></script>
@@ -210,7 +211,7 @@
   <header class="header">
     <div class="header-inner">
       <button type="button" class="brand" onclick="switchPage('home')">
-        <img src="/static/logo1.jpeg" alt="Icestasy" class="brand-logo">
+        <img src="/static/logo1_trimmed.png" alt="Icestasy" class="brand-logo">
         <span class="brand-text"><strong>Icestasy</strong><small>ORDER DESK</small></span>
       </button>
       <div class="header-right menu-wrap">
@@ -257,8 +258,8 @@
 
   <nav class="tab-bar" aria-label="Main">
     <a class="side-brand" href="/" onclick="switchPage('home'); return false;">
-      <img src="/static/logo1.jpeg" alt="">
-      <span><strong>Icestasy</strong><small>ORDER DESK</small></span>
+      <span class="side-logo"><img src="/static/logo1_trimmed.png" alt="Icestasy Projects"></span>
+      <small>ORDER DESK</small>
     </a>
     <div class="tab-bar-inner">
       <button class="tab-btn active" id="page-tab-home" onclick="switchPage('home', this)">
