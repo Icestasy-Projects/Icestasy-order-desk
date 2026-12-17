@@ -14,7 +14,7 @@ except ImportError:
 
 from parser import parse_order_text
 from order_engine import (
-    search_clients, get_client_addresses, addr_label, create_order,
+    search_clients, get_client_addresses, addr_label, create_order, IGST_ENABLED,
     register_client, create_address, get_staff_by_email,
     list_dashboard_orders, mark_payment_received, list_team, create_team_member,
     update_team_member, delete_team_member, hard_delete_team_member, REGION_HEAD_ROLES, ROLE_LABELS,
@@ -311,6 +311,7 @@ def new_order():
     return render_template("index.html", user_email=session.get("user_email"),
                             full_name=session.get("full_name"), role=role,
                             role_label=ROLE_LABELS.get(role, role),
+                            igst_enabled=IGST_ENABLED,
                             is_admin=role in BROAD_VIEW_ROLES,
                             can_view_team=role in BROAD_VIEW_ROLES)
 
@@ -444,7 +445,7 @@ def api_register_client():
 def api_addresses(client_id):
     try:
         addrs = get_client_addresses(client_id)
-        return jsonify({"addresses": [{"id": a["id"], "label": addr_label(a), "city": a.get("city") or "", "state": a.get("state") or ""} for a in addrs]})
+        return jsonify({"addresses": [{"id": a["id"], "label": addr_label(a), "city": a.get("city") or "", "state": a.get("state") or "", "consignee_name": a.get("consignee_name") or ""} for a in addrs]})
     except Exception as e:
         return jsonify({"addresses": [], "error": str(e)}), 200
 

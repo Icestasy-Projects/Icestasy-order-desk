@@ -458,6 +458,7 @@ function icon(name, cls) {
 }
 
 const IS_ADMIN = {{ "true" if is_admin else "false" }};
+const IGST_ENABLED = {{ "true" if igst_enabled else "false" }};
 
 // ── State ───────────────────────────────────────────────────────────────────
 const _urlParams = new URLSearchParams(window.location.search);
@@ -1300,7 +1301,8 @@ function showInlineAddressForm() {
     INDIA_STATES.map(s => `<option value="${s}">${s}</option>`).join("");
   list.innerHTML += `
     <div class="register-form" style="margin-top:8px">
-      <input id="inlineAddrLine1" class="search-input" placeholder="Address line 1 *">
+      <input id="inlineAddrConsignee" class="search-input" placeholder="Ship-to name (outlet), e.g. Banana Leaf - Ghatkopar">
+      <input id="inlineAddrLine1" class="search-input mt8" placeholder="Address line 1 *">
       <input id="inlineAddrLine2" class="search-input mt8" placeholder="Address line 2 (optional)">
       <select id="inlineAddrState" class="search-input mt8" onchange="updateInlineAddrCities()">${stateOpts}</select>
       <select id="inlineAddrCity" class="search-input mt8"><option value="">Select city *</option></select>
@@ -1341,10 +1343,11 @@ async function saveInlineAddress() {
   const pincode = document.getElementById("inlineAddrPincode").value.trim();
   if (!line1 || !addrState || !city || !pincode) { alert("Fill all required fields"); return; }
   const line2 = document.getElementById("inlineAddrLine2").value.trim();
-  const label = `${line1}, ${city} ${pincode}`;
+  const consignee_name = document.getElementById("inlineAddrConsignee").value.trim();
+  const label = `${consignee_name ? consignee_name + " · " : ""}${line1}, ${city} ${pincode}`;
   const res = await fetch(`/api/clients/${state.client.id}/addresses`, {
     method: "POST", headers: {"Content-Type":"application/json"},
-    body: JSON.stringify({line1, line2, city, state: addrState, pincode, label}),
+    body: JSON.stringify({line1, line2, city, state: addrState, pincode, label, consignee_name}),
   }).then(r => r.json());
   if (res.address) {
     await inlineSelectAddress(res.address.id, res.address.label, city, addrState);
@@ -1366,7 +1369,7 @@ async function showConfirm() {
     `<div class="summary-row"><span>${c.type}${c.notes ? " (" + c.notes + ")" : ""}</span><strong>Qty ${c.quantity}</strong></div>`
   ).join("");
 
-  const isInterstate = state.address_state
+  const isInterstate = IGST_ENABLED && state.address_state
     && state.address_state.trim().toLowerCase() !== COMPANY_STATE;
   let cgst = 0, sgst = 0, igst = 0;
   for (const i of resolved) {
@@ -1424,7 +1427,7 @@ async function showConfirm() {
 function _recalcGrandTotal(afterDiscount) {
   const COMPANY_STATE = "maharashtra";
   const resolved = state.items.filter(i => !i.not_found && i.resolved_sku);
-  const isInterstate = state.address_state
+  const isInterstate = IGST_ENABLED && state.address_state
     && state.address_state.trim().toLowerCase() !== COMPANY_STATE;
   const discFraction = afterDiscount < state._subtotal && state._subtotal > 0
     ? afterDiscount / state._subtotal : 1;

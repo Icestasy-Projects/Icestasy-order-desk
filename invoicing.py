@@ -165,7 +165,7 @@ def build_invoice_pdf(order_id: int, role: str | None = None) -> tuple[io.BytesI
     order_res = (
         sb.schema("sales").from_("orders")
         .select("id, order_no, created_at, client_id, billing_address_id, "
-                "shipping_address_id, discount_amount, status")
+                "shipping_address_id, discount_amount, status, consignee_name")
         .eq("id", order_id).limit(1).execute()
     )
     if not order_res.data:
@@ -279,7 +279,7 @@ def build_invoice_pdf(order_id: int, role: str | None = None) -> tuple[io.BytesI
 
     # Consignee / Buyer / Invoice meta
     consignee = Paragraph(
-        f"<b>Consignee (Shipped To)</b><br/><b>{_esc(client['business_name'])}</b><br/>"
+        f"<b>Consignee (Shipped To)</b><br/><b>{_esc((order.get('consignee_name') or '').strip() or (shipping_addr or {}).get('consignee_name') or client['business_name'])}</b><br/>"
         f"{_addr_block(shipping_addr)}<br/>"
         f"State : {_esc((shipping_addr or {}).get('state', ''))}   "
         f"State Code : {_esc((shipping_addr or {}).get('state_code', ''))}<br/>"

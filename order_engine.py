@@ -237,11 +237,19 @@ def _state_code_for(state_name: str) -> str:
 _HOME_STATE_SPELLINGS = {"maharashtra", "maharastra", "maharshtra", "mh"}
 
 
+# Tax is booked as CGST + SGST on every invoice: the business keeps a separate Tally
+# ledger per state, so IGST is not used. Set to True to bring state-based IGST back
+# (invoice PDF, Excel/Tally export and order summary all read this one switch).
+IGST_ENABLED = False
+
+
 def is_interstate_supply(state: str | None) -> bool:
     """IGST vs CGST+SGST for a place of supply. The state is free text, so
     normalise it ("MH", "Maharashtra.", "maharastra") instead of comparing the
     raw string. A blank state is treated as intrastate everywhere — the
     invoice PDF, the Excel/Tally export and the Tally API must agree."""
+    if not IGST_ENABLED:
+        return False
     norm = re.sub(r"[^a-z]", "", (state or "").lower())
     if not norm:
         return False
@@ -420,7 +428,10 @@ def addr_label(addr: dict) -> str:
     for k in ("locality", "city"):
         if addr.get(k):
             parts.append(str(addr[k])); break
-    return ", ".join(parts) if parts else f"Address #{addr.get('id','?')}"
+    label = ", ".join(parts) if parts else f"Address #{addr.get('id','?')}"
+    # Ship-to sites are told apart by their consignee (outlet) name.
+    site = (addr.get("consignee_name") or "").strip()
+    return f"{site} · {label}" if site else label
 
 
 def price_region_for_city(city: str) -> str:
@@ -897,9 +908,13 @@ def create_order(client_id, payment_mode, lines, user_id, billing_address_id=Non
     # no usable shipping address — not whenever the address resolves to ROI.
     place = None
     if shipping_address_id:
-        addr = sb.schema("sales").from_("addresses").select("city,locality").eq("id", shipping_address_id).limit(1).execute()
+        addr = sb.schema("sales").from_("addresses").select("city,locality,consignee_name,client_id").eq("id", shipping_address_id).limit(1).execute()
         if addr.data:
             place = addr.data[0].get("locality") or addr.data[0].get("city")
+            # Ship-to model: the chosen site decides the consignee unless one was typed explicitly.
+            # Only sites that belong to this billing client count.
+            if not (consignee_name or "").strip() and addr.data[0].get("client_id") == client_id:
+                consignee_name = (addr.data[0].get("consignee_name") or "").strip() or None
     if not place:
         client_row = sb.schema("sales").from_("clients").select("city").eq("id", client_id).limit(1).execute()
         if client_row.data:
@@ -1532,7 +1547,7 @@ def fetch_report_order_shipping(order_ids: list) -> dict:
     for i in range(0, len(order_ids), CHUNK):
         chunk = order_ids[i:i + CHUNK]
         rows = (sb.schema("sales").from_("orders")
-                .select("id, shipping_address_id")
+                .select("id, shipping_address_id, consignee_name")
                 .in_("id", chunk).execute().data)
         orders_with_addr.extend(rows)
 
@@ -1551,7 +1566,8 @@ def fetch_report_order_shipping(order_ids: list) -> dict:
         addr = addrs.get(o.get("shipping_address_id"), {})
         out[o["id"]] = {
             "state": (addr.get("state") or "").strip(),
-            "consignee_name": (addr.get("consignee_name") or "").strip(),
+            # The consignee chosen on the order wins; the ship-to site's name is the fallback.
+            "consignee_name": (o.get("consignee_name") or "").strip() or (addr.get("consignee_name") or "").strip(),
         }
     return out
 
