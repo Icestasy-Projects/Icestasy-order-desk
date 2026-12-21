@@ -1079,6 +1079,13 @@ def update_order(order_id: int, lines: list, user_id: int,
     if existing["status"] in COMPLETED_STATUSES:
         raise ValueError("Completed orders can't be edited. Issue a credit note for a discount, "
                          "or ask an admin to cancel and re-enter the order.")
+    # A payment already received against the order also locks it, whatever its status: editing the
+    # amount after money has been taken would break the paid figure and the ledger.
+    received = (sb.schema("sales").from_("payments").select("id")
+                .eq("order_id", order_id).eq("status", "received").limit(1).execute())
+    if received.data:
+        raise ValueError("This order has a payment recorded and can't be edited. Issue a credit note "
+                         "for a discount, or ask an admin to cancel and re-enter the order.")
 
     if not lines:
         raise ValueError("At least one order line is required")

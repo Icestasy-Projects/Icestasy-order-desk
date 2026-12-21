@@ -30,3 +30,11 @@ def test_approved_orders_still_pass_the_status_check(sb):
     # Fails later (empty lines), proving the status check let it through.
     with pytest.raises(ValueError, match="At least one order line"):
         order_engine.update_order(1, [], user_id=1)
+
+
+def test_order_with_received_payment_cannot_be_edited(sb):
+    sb.tables["orders"] = [{"id": 1, "order_no": "X", "client_id": 1, "status": "approved",
+                            "shipping_address_id": None, "billing_address_id": None}]
+    sb.tables["payments"] = [{"id": 1, "order_id": 1, "amount": 100, "status": "received"}]
+    with pytest.raises(ValueError, match="payment recorded"):
+        order_engine.update_order(1, [{"sku_id": 1, "quantity": 1, "unit_price": 1.0}], user_id=1)
