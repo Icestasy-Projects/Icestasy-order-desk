@@ -331,15 +331,14 @@
 
     <!-- STEP 0: Paste / Form -->
     <section class="step hidden" id="step-paste">
-      {% if is_admin %}
       <div class="tab-bar-flat" id="orderModeTabs">
         <button class="tab-btn-flat" id="orderModeTab-paste" onclick="switchOrderMode('paste')">Paste Message</button>
         <button class="tab-btn-flat active" id="orderModeTab-form" onclick="switchOrderMode('form')">Fill Form</button>
       </div>
-      {% endif %}
 
       <div id="orderModeBox-paste" class="mt16 hidden">
-        <div class="step-label">Paste order message</div>
+        <div class="step-label">Paste the client's message</div>
+        <div class="page-sub" style="margin:4px 0 8px">Paste it as it came, from WhatsApp or a call note. You check every item before the order is placed.</div>
         <textarea id="orderText" class="paste-box" rows="6"
           placeholder="2 Bulk Belgian&#10;3 Square Mango&#10;1 Sample Matcha"></textarea>
         <button class="btn-primary" id="parseOrderBtn" onclick="parseOrder()">Parse Order <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
