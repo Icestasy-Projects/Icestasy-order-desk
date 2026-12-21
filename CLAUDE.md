@@ -15,6 +15,7 @@ Flask app on Vercel (deploys from `main`), Jinja templates, Supabase Postgres (s
 ## Domain rules
 - `orders.total_amount` is the pre-GST taxable value. GST is computed in `invoicing.py`. CGST+SGST only (`IGST_ENABLED=False`); there is a ledger per state.
 - Tally is the authority for invoices, ledgers and GST. Never generate invoice numbers that claim to be Tally's.
+- Customer invoices are printed from Tally, not from this app (the Order Desk invoice PDF is switched off on purpose). Tally's voucher number is the invoice number. The Tally import sheet carries only the internal Order ID; reading Tally's voucher number back into Order Desk comes later with the Tally agent.
 - Status model lives in `order_status.py` (draft, hold, approved, dispatched, delivered, cancelled). Completed orders are locked from editing.
 - Prices: `sales.sku_prices`, region-priced and effective-dated. Fallback is region, then default, then `roi`. All non-Mumbai regions currently use the `roi` list.
 - Credit notes: commercial, no GST reversal, number format `CN/<FY>/<n>`. Scheme credit notes (early payment) must stay a separate type from correction credit notes.
