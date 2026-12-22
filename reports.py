@@ -50,6 +50,7 @@ COMPANY_STATE = "Maharashtra"
 TALLY_VOUCHER_TYPE = {
     "Mumbai": "Icecream Sale- Mumbai",
     "Pune": "Icecream Sale - Pune",
+    "Delhi": "Icecream Sale - Rest of India",
 }
 TALLY_GODOWN = {
     "Mumbai": "Goregaon",
