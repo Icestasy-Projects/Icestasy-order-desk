@@ -362,8 +362,62 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 })();
 
-/* Bottom nav can hold more tabs than fit on a phone (admins have 8): keep the current one in view. */
+/* Phone bottom nav: keep Home, Orders, New order and Clients; everything else goes behind "More".
+   Skipped when five or fewer tabs exist (field reps see three). The side bar on wide screens shows all. */
 document.addEventListener("DOMContentLoaded", function () {
-  var cur = document.querySelector(".tab-bar .tab-btn.active");
-  if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: "center", block: "nearest" });
+  var bar = document.querySelector(".tab-bar");
+  var inner = bar && bar.querySelector(".tab-bar-inner");
+  if (!inner) return;
+  var tabs = Array.prototype.slice.call(inner.querySelectorAll(":scope > .tab-btn"));
+  if (tabs.length <= 5) return;
+  // Dashboard tabs are buttons that switch pages in place; the new-order page uses plain links.
+  var KEY = ["home", "orders", "clients"];
+  function isKey(t) {
+    if (t.classList.contains("tab-new")) return true;
+    var href = t.getAttribute("href");
+    if (href) return href === "/" || href === "/orders" || href === "/clients";
+    return KEY.indexOf((t.id || "").replace("page-tab-", "")) !== -1;
+  }
+  var overflow = tabs.filter(function (t) { return !isKey(t); });
+  if (!overflow.length) return;
+  overflow.forEach(function (a) { a.classList.add("tab-overflow"); });
+
+  var more = document.createElement("button");
+  more.type = "button"; more.className = "tab-btn tab-more";
+  more.setAttribute("aria-haspopup", "true"); more.setAttribute("aria-expanded", "false");
+  more.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>More';
+  inner.appendChild(more);
+
+  var sheet = document.createElement("div");
+  sheet.className = "more-sheet"; sheet.setAttribute("role", "menu");
+  var items = overflow.map(function (a) {
+    var l = a.cloneNode(true);
+    l.removeAttribute("id"); l.className = ""; l.setAttribute("role", "menuitem");
+    sheet.appendChild(l);
+    return l;
+  });
+  var backdrop = document.createElement("div"); backdrop.className = "more-backdrop";
+  document.body.appendChild(backdrop); document.body.appendChild(sheet);
+  bar.classList.add("has-more");
+
+  function setOpen(open) {
+    if (open) document.documentElement.style.setProperty("--nav-h", bar.offsetHeight + "px");
+    sheet.classList.toggle("open", open); backdrop.classList.toggle("open", open);
+    more.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  // The page code re-marks the active tab on every navigation; mirror it onto More and the sheet.
+  function syncActive() {
+    var any = false;
+    overflow.forEach(function (a, i) {
+      var on = a.classList.contains("active"); any = any || on;
+      items[i].classList.toggle("active", on);
+    });
+    more.classList.toggle("active", any);
+  }
+  syncActive();
+  new MutationObserver(syncActive).observe(inner, { attributes: true, attributeFilter: ["class"], subtree: true });
+  sheet.addEventListener("click", function () { setOpen(false); });
+  more.addEventListener("click", function () { setOpen(!sheet.classList.contains("open")); });
+  backdrop.addEventListener("click", function () { setOpen(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") setOpen(false); });
 });
