@@ -91,7 +91,9 @@ class _Chain:
     def __getattr__(self, name):
         return lambda *a, **k: self
 
-    def rpc(self, name, *a, **k):
+    def rpc(self, name, params, *a, **k):
+        # Same shape as the real client: `params` is required, even when empty.
+        assert isinstance(params, dict)
         self.rpc_calls.append(name)
         return type("Call", (), {"execute": lambda s: type("R", (), {"data": self.rpc_result})()})()
 
