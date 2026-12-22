@@ -361,7 +361,7 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
         <div class="page-sub" style="margin:4px 0 8px">Paste it as it came, from WhatsApp or a call note. You check every item before the order is placed.</div>
         <textarea id="orderText" class="paste-box" rows="6"
           placeholder="2 Bulk Belgian&#10;3 Square Mango&#10;1 Sample Matcha"></textarea>
-        <button class="btn-primary" id="parseOrderBtn" onclick="parseOrder()">Parse Order <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        <div class="sticky-actions"><button class="btn-primary" id="parseOrderBtn" onclick="parseOrder()">Parse Order <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button></div>
       </div>
 
       <div id="orderModeBox-form" class="mt16">
@@ -379,7 +379,7 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
           </div>
           <div id="formItemCards" class="mt16"></div>
         </div>
-        <button class="btn-primary mt16" onclick="submitFormOrder()">Continue <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        <div class="sticky-actions"><button class="btn-primary" onclick="submitFormOrder()">Continue <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button></div>
       </div>
 
     </section>
@@ -395,7 +395,7 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
       <div class="step-label">Marketing Collateral <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--slate-500)">(optional)</span></div>
       <div id="collateralList"></div>
       <button class="btn-option btn-sm mt8" onclick="showCollateralForm()">+ Add collateral</button>
-      <button class="btn-primary mt16" onclick="proceedFromCollateral()">Continue <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+      <div class="sticky-actions"><button class="btn-primary" onclick="proceedFromCollateral()">Continue <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button></div>
     </section>
 
     <!-- STEP 3: Client -->
