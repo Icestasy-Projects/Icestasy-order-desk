@@ -579,3 +579,14 @@ select, option { background: var(--white); color: var(--slate-900); }
 .cn-trow { display: grid; grid-template-columns: 1.1fr 1.3fr 1.6fr auto auto; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--slate-200); font-size: 13.5px; }
 .cn-trow:last-child { border-bottom: 0; }
 @media (max-width: 760px) { .cn-trow { grid-template-columns: 1fr auto; } .cn-trow > :nth-child(3) { grid-column: 1 / -1; order: 5; } .cn-trow > :nth-child(5) { grid-column: 1 / -1; order: 6; } }
+
+/* ── Phone header: logo, location, theme and account on a single row ──── */
+@media (max-width: 640px) {
+  .header { min-height: 56px; padding: 0 12px; }
+  .header-inner { flex-wrap: nowrap; gap: 8px; }
+  .header .brand-text { display: none; }
+  .header .brand-logo { width: 44px; height: 40px; }
+  .header-right { flex-wrap: nowrap; gap: 8px; min-width: 0; }
+  .bu-trigger { padding: 8px 10px; max-width: 46vw; }
+  .bu-trigger #buLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

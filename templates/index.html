@@ -6,7 +6,12 @@
 <title>Icestasy Order Desk</title>
 <link rel="icon" type="image/jpeg" href="/static/logo1.jpeg">
 <link rel="shortcut icon" type="image/jpeg" href="/static/logo1.jpeg">
-<link rel="apple-touch-icon" href="/static/logo1.jpeg">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Order Desk">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <meta name="theme-color" content="#4F1964">
@@ -140,6 +145,33 @@
 .bu-dropdown-item.active .bu-check { opacity: 1; }
 
 /* ── Mobile tightening for New Order ── */
+
+/* ── Phone pass: bigger targets, sticky primary action, typeable quantity ── */
+input.qty-val { border: 0; background: var(--white); color: inherit; font-family: inherit; padding: 0; margin: 0;
+  -moz-appearance: textfield; appearance: textfield; text-align: center; font-weight: 700; border-radius: 0; }
+input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.qty-ctrl input.qty-val { width: 44px; background: transparent; }
+.sku-picker-input, .sku-picker-list { scroll-margin-top: 76px; }
+.sku-picker-option { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+@media (max-width: 640px) {
+  /* Anything typed into must be 16px+, or iOS zooms the page on focus */
+  .step input, .step select, .step textarea { font-size: 16px; }
+  .step-back { min-height: 44px; font-size: 14px; margin-bottom: 0; }
+  .pill-change { min-height: 36px; padding: 6px 10px; }
+  .check-row { min-height: 44px; font-size: 14px !important; }
+  .check-row input[type="checkbox"] { width: 22px; height: 22px; flex-shrink: 0; }
+  .item-card-qty .qty-btn, .qty-ctrl .qty-btn { width: 44px; height: 44px; font-size: 20px; }
+  .item-card-qty .qty-val { width: 52px; height: 44px; font-size: 16px; }
+  .item-card-remove { padding: 12px; margin: -6px; }
+  .btn-option { min-height: 44px; }
+  /* Main action stays above the bottom nav while the card scrolls */
+  .step .btn-primary, .step .btn-green {
+    position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 5;
+    box-shadow: 0 -10px 18px -6px var(--white), 0 8px 18px -8px rgba(0,0,0,.35);
+  }
+  .page-sub { display: none; }
+  .page-title { font-size: 28px; }
+}
 @media (max-width: 480px) {
   /* Item cards: stack controls below info */
   .item-card {
@@ -151,8 +183,6 @@
   .item-card-controls {
     width: 100%; justify-content: space-between; gap: 8px;
   }
-  .item-card-qty .qty-btn { width: 36px; height: 36px; font-size: 18px; }
-  .item-card-qty .qty-val { width: 40px; font-size: 15px; }
   .item-card-total { min-width: unset; font-size: 14px; }
   .item-card-remove { padding: 6px; }
 
@@ -353,7 +383,8 @@
           <div class="sku-picker" style="position:relative">
             <input class="search-input sku-picker-input" type="text" autocomplete="off"
               id="skuSearchInput" placeholder="Type to search and add flavour…"
-              onfocus="openMainSkuDropdown()"
+              onfocus="openMainSkuDropdown(); pickerIntoView(this)"
+              onclick="openMainSkuDropdown(); pickerIntoView(this)"
               oninput="filterMainSkuDropdown(this.value)">
             <div class="sku-picker-list hidden" id="skuMainList"></div>
           </div>
@@ -384,14 +415,14 @@
       <div class="sku-picker" id="clientPickerWrap">
         <input class="search-input sku-picker-input" type="text" autocomplete="off"
           id="clientPickerInput" placeholder="Type to search client…"
-          onfocus="openClientDropdown()"
+          onfocus="openClientDropdown(); pickerIntoView(this)"
           oninput="filterClientDropdown(this.value)">
         <div class="sku-picker-list hidden" id="clientPickerList"></div>
       </div>
       <div class="opt-muted mt8">New client? Ask your Admin to add them from the Clients tab first.</div>
       <div id="clientSelectedPill" class="mt8"></div>
 
-      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;font-size:13px;color:var(--slate-600)">
+      <label class="check-row" style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;font-size:13px;color:var(--slate-600)">
         <input type="checkbox" id="consigneeDifferent" onchange="toggleConsignee(this.checked)">
         Consignee (ship-to) is different from billing client
       </label>
@@ -718,7 +749,7 @@ function renderFormItemRows() {
         <div class="item-card-controls">
           <div class="item-card-qty">
             <button class="qty-btn" onclick="changeItemQty(${realIdx}, -1)">−</button>
-            <span class="qty-val">${row.qty}</span>
+            <input class="qty-val" type="number" inputmode="numeric" min="1" step="1" value="${row.qty}" aria-label="Quantity" onfocus="this.select()" onchange="setItemQty(${realIdx}, this.value)">
             <button class="qty-btn" onclick="changeItemQty(${realIdx}, 1)">+</button>
           </div>
           <div class="item-card-total">${fmt(lineTotal)}</div>
@@ -728,11 +759,26 @@ function renderFormItemRows() {
   }).join("");
 }
 
+function setItemQty(idx, value) {
+  const n = parseInt(value, 10);
+  formItemRows[idx].qty = Number.isFinite(n) && n > 0 ? n : 1;
+  renderFormItemRows();
+  renderOrderSummary();
+  saveOrderDraft();
+}
+
 function changeItemQty(idx, delta) {
   formItemRows[idx].qty = Math.max(1, formItemRows[idx].qty + delta);
   renderFormItemRows();
   renderOrderSummary();
   saveOrderDraft();
+}
+
+// On a phone the on-screen keyboard covers the lower half of the screen. Scroll the
+// field near the top so its suggestion list has room underneath.
+function pickerIntoView(el) {
+  if (!window.matchMedia("(max-width: 640px)").matches) return;
+  setTimeout(() => el.scrollIntoView({block: "start", behavior: "smooth"}), 250);
 }
 
 function openMainSkuDropdown() {
@@ -890,7 +936,7 @@ function renderCart() {
         <div class="ci-right">
           <div class="qty-ctrl">
             <button class="qty-btn" onclick="changeQty(${idx},-1)">−</button>
-            <span class="qty-val" id="qty-${idx}">${item.qty}</span>
+            <input class="qty-val" id="qty-${idx}" type="number" inputmode="numeric" min="1" step="1" value="${item.qty}" aria-label="Quantity" onfocus="this.select()" onchange="setQty(${idx}, this.value)">
             <button class="qty-btn" onclick="changeQty(${idx},1)">+</button>
           </div>
           <span class="ci-price" id="price-${idx}">${fmt(total)}</span>
@@ -921,6 +967,12 @@ function renderCart() {
     // subtotal is shown in Order Summary once the address is picked.
     renderNextAfterCart();
   }
+}
+
+function setQty(idx, value) {
+  const n = parseInt(value, 10);
+  state.items[idx].qty = Number.isFinite(n) && n > 0 ? n : 1;
+  renderCart();
 }
 
 function changeQty(idx, delta) {

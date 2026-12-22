@@ -1,0 +1,15 @@
+{
+  "name": "Icestasy Order Desk",
+  "short_name": "Order Desk",
+  "description": "Book and track Icestasy orders from the field.",
+  "start_url": "/new-order",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#4F1964",
+  "icons": [
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
