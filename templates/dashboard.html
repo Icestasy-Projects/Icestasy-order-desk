@@ -2584,7 +2584,7 @@ function showEditTeamForm(staffId, pushState = true) {
   const box = document.getElementById("editTeamBox");
   box.classList.remove("hidden");
   box.innerHTML = `
-    <button type="button" class="btn-ghost btn-sm" onclick="closeEditTeamForm()">${icon("chevron-left")} Back to Team</button>
+    <button type="button" class="step-back" onclick="closeEditTeamForm()">${icon("chevron-left")} Back to Team</button>
     <div class="register-form mt16" id="editTeamForm">
       <div class="opt-name mt8">${escapeHtml(t.email ?? "")}</div>
       <input id="etName" class="search-input mt8" placeholder="Full name *" value="${escapeHtml(t.full_name || "")}">

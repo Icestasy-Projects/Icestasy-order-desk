@@ -236,9 +236,14 @@ body {
   font-size: 13.5px; font-weight: 700; width: 100%;
 }
 .pill-change {
-  background: none; border: none; color: var(--slate-500);
-  font-size: 12px; cursor: pointer; text-decoration: underline; margin-left: auto;
+  background: var(--white); border: 1.5px solid var(--brand); color: var(--brand-dk);
+  font-size: 12.5px; font-weight: 700; cursor: pointer; margin-left: auto;
+  padding: 4px 14px; min-height: 30px; border-radius: 999px; white-space: nowrap;
+  transition: background .15s, transform .1s;
 }
+.pill-change:hover { background: var(--brand-soft); }
+.pill-change:active { transform: scale(.96); }
+.summary-row .pill-change { margin-left: 12px; vertical-align: middle; }
 
 /* Summary */
 .summary-box { margin-bottom: 20px; }
