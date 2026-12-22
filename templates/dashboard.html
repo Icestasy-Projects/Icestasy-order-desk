@@ -878,8 +878,11 @@ function activatePage(page, pushState) {
     if (location.pathname !== path) history.pushState({page}, "", path);
   }
   if (page === "home") renderHome();
-  const _ttl = document.querySelector("#page-" + page + " .page-title, #page-" + page + " .greeting-title");
-  if (_ttl && window.UI) UI.decode(_ttl);
+  if (window.UI) {
+    // Home keeps the scramble on its greeting; other pages' titles rise and fade in.
+    if (page === "home") UI.decode(document.querySelector("#page-home .greeting-title"));
+    else UI.rise(document.querySelectorAll("#page-" + page + " .page-title, #page-" + page + " .page-sub"));
+  }
   window.scrollTo({top: 0});
 }
 

@@ -690,3 +690,8 @@ html:has(> body.login-body) { overflow-x: hidden; }
   .pill-change { min-height: 40px; padding: 6px 14px; }
   .sticky-actions { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
+
+/* ── Page titles: rise and fade (Home keeps its decode) ───────────────── */
+.title-in { animation: titleIn .45s var(--ease) both; }
+@keyframes titleIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .title-in { animation: none; } }
