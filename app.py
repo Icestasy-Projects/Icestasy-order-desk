@@ -853,7 +853,9 @@ def api_flavour_sales():
 @broad_view_required
 def api_mark_paid(order_id):
     try:
-        payment = mark_payment_received(order_id, received_by=session["user_id"], role=session["role"])
+        body = request.get_json(silent=True) or {}
+        payment = mark_payment_received(order_id, received_by=session["user_id"], role=session["role"],
+                                        bank_credit_date=body.get("bank_credit_date"))
         return jsonify({"ok": True, "payment": payment})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 409
@@ -1363,6 +1365,33 @@ def api_credit_notes_export():
         return jsonify({"error": str(e)}), 500
     return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                      as_attachment=True, download_name="credit-notes.xlsx")
+
+
+@app.route("/api/scheme/preview")
+@_admin_only
+def api_scheme_preview():
+    """The prompt-payment scheme run for a billing month (YYYY-MM), outlet by outlet. Issues nothing."""
+    import scheme
+    try:
+        return jsonify({"ok": True, **scheme.preview_month(request.args.get("month", ""))})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/scheme/issue", methods=["POST"])
+@_admin_only
+def api_scheme_issue():
+    """Issue the month's scheme credit notes (admin only, after the last payment deadline)."""
+    import scheme
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"ok": True, **scheme.issue_month(body.get("month", ""), session["user_id"], body.get("client_ids"))})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route("/api/credit-notes/<int:cn_id>/cancel", methods=["POST"])

@@ -1247,7 +1247,18 @@ def list_dashboard_orders(user_id: int, role: str, region: str = "") -> list:
     return out
 
 
-def mark_payment_received(order_id: int, received_by: int, role: str | None = None) -> dict:
+def mark_payment_received(order_id: int, received_by: int, role: str | None = None,
+                          bank_credit_date: str | None = None) -> dict:
+    """Record a full payment. `bank_credit_date` is the day the money reached the bank: the scheme's
+    10th / 15th deadlines run on it. Left empty, the day the payment is recorded is used."""
+    credit_on = None
+    if bank_credit_date:
+        try:
+            credit_on = date.fromisoformat(str(bank_credit_date).strip()[:10])
+        except ValueError:
+            raise ValueError("Bank credit date must be a valid date")
+        if credit_on > _today_ist():
+            raise ValueError("Bank credit date cannot be in the future")
     sb = _sb()
     order = (sb.schema("sales").from_("orders")
              .select("total_amount, status, order_no, shipping_address_id")
@@ -1271,6 +1282,8 @@ def mark_payment_received(order_id: int, received_by: int, role: str | None = No
         "status": "received", "received_by": received_by,
         "received_at": datetime.now(timezone.utc).isoformat(),
     }
+    if credit_on:
+        row["bank_credit_date"] = credit_on.isoformat()
     res = sb.schema("sales").from_("payments").insert(row).execute()
     return res.data[0]
 
@@ -1702,7 +1715,7 @@ def list_clients(role: str | None = None, region: str = "") -> list:
     clients = _fetch_all_pages(lambda start, end: (
         sb.schema("sales").from_("clients")
         .select("id, business_name, client_type, primary_contact_name, primary_contact_phone, "
-                "gstin, fssai_no, gst_status, city, addresses(id, address_type, line1, line2, city, locality, state, pincode, gstin, is_default)")
+                "gstin, fssai_no, gst_status, city, special_price, addresses(id, address_type, line1, line2, city, locality, state, pincode, gstin, is_default)")
         .eq("status", "active").order("business_name").order("id").range(start, end)
     ))
     # One grouped count in the database instead of downloading every order just to tally them.
@@ -1777,12 +1790,14 @@ def client_dues(role: str | None = None, region: str = "") -> list:
         if cid is not None:
             credit_by_client[cid] = credit_by_client.get(cid, 0.0) + amt
 
+    scheme_by_client = scheme_credit_by_client()
     dues = []
     for c in clients:
         cid = c["id"]
         if role in REGION_HEAD_ROLES and _client_region_role(c) != role:
             continue
-        balance = invoiced_by_client.get(cid, 0.0) - paid_by_client.get(cid, 0.0) - credit_by_client.get(cid, 0.0)
+        balance = (invoiced_by_client.get(cid, 0.0) - paid_by_client.get(cid, 0.0)
+                   - credit_by_client.get(cid, 0.0) - scheme_by_client.get(cid, 0.0))
         if balance <= 0.01:
             continue
         addrs = c.get("addresses") or []
@@ -1846,11 +1861,13 @@ def client_due_detail(client_id: int, role: str | None = None) -> dict:
             "total": total, "paid": paid, "credit": credit, "balance": round(total - paid - credit, 2),
         })
 
+    scheme_credit = round(scheme_credit_by_client([client_id]).get(client_id, 0.0), 2)
     return {
         "business_name": client["business_name"],
         "primary_contact_phone": client.get("primary_contact_phone"),
         "orders": rows,
-        "balance": round(sum(r["balance"] for r in rows), 2),
+        "scheme_credit": scheme_credit,
+        "balance": round(sum(r["balance"] for r in rows) - scheme_credit, 2),
     }
 
 
@@ -2038,6 +2055,8 @@ def update_client(client_id: int, data: dict) -> dict:
         updates["fssai_no"] = (data.get("fssai_no") or "").strip() or None
     if "city" in data:
         updates["city"] = (data.get("city") or "").strip() or None
+    if "special_price" in data:
+        updates["special_price"] = bool(data.get("special_price"))
     if not updates:
         raise ValueError("Nothing to update")
     res = sb.schema("sales").from_("clients").update(updates).eq("id", client_id).execute()
@@ -2767,7 +2786,21 @@ def credit_totals_by_order(order_ids: list | None = None) -> dict:
                 q = q.in_("order_id", chunk)
             return q.range(start, end)
         for r in _fetch_all_pages(build):
+            if r["order_id"] is None:      # scheme credit notes belong to an outlet, not an invoice
+                continue
             out[r["order_id"]] = out.get(r["order_id"], 0.0) + float(r["amount"])
+    return out
+
+
+def scheme_credit_by_client(client_ids: list | None = None) -> dict:
+    """{client_id: total of issued scheme credit notes}. These reduce what the outlet owes overall,
+    netted against its next invoices (no cash is paid out)."""
+    sb = _sb()
+    out: dict = {}
+    for r in _fetch_all_pages(lambda a, b: (sb.schema("sales").from_("credit_notes").select("client_id, amount")
+                                            .eq("status", "issued").eq("cn_type", "scheme").order("id").range(a, b))):
+        if client_ids is None or r["client_id"] in client_ids:
+            out[r["client_id"]] = out.get(r["client_id"], 0.0) + float(r["amount"])
     return out
 
 
@@ -2843,7 +2876,7 @@ def list_tally_credit_notes(from_date: str | None = None, to_date: str | None = 
 
     def build(start, end):
         q = (sb.schema("sales").from_("credit_notes")
-             .select("id, cn_no, amount, discount_pct, reason, status, created_at, "
+             .select("id, cn_no, cn_type, scheme_month, amount, discount_pct, reason, status, created_at, "
                      "orders(order_no, created_at, billing_address_id), clients(business_name, gstin)")
              .order("created_at").order("id"))
         if from_date:
@@ -2860,7 +2893,8 @@ def list_tally_credit_notes(from_date: str | None = None, to_date: str | None = 
     for r in rows:
         o = r.get("orders") or {}
         c = r.get("clients") or {}
-        out.append({
+        scheme = r.get("cn_type") == "scheme"
+        row = {
             "creditNoteNo": r["cn_no"],
             "creditNoteDate": _ist_date_str(r["created_at"]),
             "partyName": c.get("business_name", ""),
@@ -2870,10 +2904,14 @@ def list_tally_credit_notes(from_date: str | None = None, to_date: str | None = 
             "ledger": TALLY_DISCOUNT_LEDGER,
             "amount": float(r["amount"]),
             "discountPct": float(r["discount_pct"]) if r.get("discount_pct") is not None else None,
-            "narration": f"Discount on invoice {o.get('order_no', '')} - {r['reason']}",
+            "narration": (r["reason"] if scheme else f"Discount on invoice {o.get('order_no', '')} - {r['reason']}"),
             "gstAdjustment": False,
             "status": r["status"],
-        })
+        }
+        if scheme:      # a month's discount, not tied to one invoice: Tally adjusts it against the party's account
+            row["creditNoteType"] = "scheme"
+            row["schemeMonth"] = str(r["scheme_month"])[:7] if r.get("scheme_month") else ""
+        out.append(row)
     return out
 
 
@@ -2900,7 +2938,7 @@ def list_credit_notes_all(from_date: str | None = None, to_date: str | None = No
 
     def build(start, stop):
         q = (sb.schema("sales").from_("credit_notes")
-             .select("id, cn_no, order_id, discount_pct, amount, reason, status, created_at, cancelled_at, cancel_reason, "
+             .select("id, cn_no, order_id, cn_type, scheme_month, discount_pct, amount, reason, status, created_at, cancelled_at, cancel_reason, "
                      "orders(order_no, created_at), clients(business_name, city), "
                      "issuer:users!credit_notes_created_by_fkey(full_name)")
              .order("created_at", desc=True).order("id", desc=True))
@@ -2918,6 +2956,7 @@ def list_credit_notes_all(from_date: str | None = None, to_date: str | None = No
         o, c = r.get("orders") or {}, r.get("clients") or {}
         row = {
             "id": r["id"], "cn_no": r["cn_no"], "order_id": r["order_id"], "order_no": o.get("order_no", ""),
+            "cn_type": r.get("cn_type") or "correction", "scheme_month": r.get("scheme_month"),
             "invoice_date": o.get("created_at"), "client_name": c.get("business_name", ""), "city": c.get("city") or "",
             "discount_pct": float(r["discount_pct"]) if r.get("discount_pct") is not None else None,
             "amount": float(r["amount"]), "reason": r["reason"], "status": r["status"],
@@ -2939,6 +2978,8 @@ def credit_note_summary() -> dict:
     out: dict = {}
     for r in _fetch_all_pages(lambda a, b: (sb.schema("sales").from_("credit_notes").select("order_id, amount")
                                             .eq("status", "issued").order("id").range(a, b))):
+        if r["order_id"] is None:
+            continue
         e = out.setdefault(r["order_id"], {"count": 0, "total": 0.0})
         e["count"] += 1
         e["total"] = round(e["total"] + float(r["amount"]), 2)

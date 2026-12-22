@@ -510,8 +510,17 @@
     {% if is_admin %}
     {% if role == "admin" %}
     <div id="page-credit-notes" class="hidden">
-      <section class="page-head"><div><h1 class="page-title">Credit notes</h1><div class="page-sub">Every discount settled after invoicing. Issue one from a completed order.</div></div>
+      <section class="page-head"><div><h1 class="page-title">Credit notes</h1><div class="page-sub">Every discount is settled by credit note, never taken off an order or invoice.</div></div>
         <button type="button" class="btn-option" onclick="exportCreditNotes()">Download Excel</button></section>
+      <section class="step" style="margin-top:18px" id="schemeBox">
+        <div class="cn-head"><b>Prompt-payment scheme</b></div>
+        <p class="opt-muted" style="margin:0 0 12px">Each month, an outlet that pays on time earns one scheme credit note for the previous month's billing. It is adjusted against future invoices, with no cash paid out.</p>
+        <div class="cn-filters">
+          <label>Billing month<input type="month" id="schemeMonth" onchange="loadScheme()"></label>
+          <button type="button" class="btn-option" onclick="loadScheme()">Refresh</button>
+        </div>
+        <div id="schemeOut"></div>
+      </section>
       <section class="step" style="margin-top:18px">
         <div class="cn-filters">
           <label>From<input type="date" id="cnFrom" onchange="loadCnPage()"></label>
@@ -872,7 +881,7 @@ function activatePage(page, pushState) {
   if (page === "insights" && !flavourSalesLines.length) loadFlavourSales();
   if (page === "dues") loadDues();
   if (page === "mis" && !_misLoaded) loadMIS();
-  if (page === "credit-notes" && cnPage) loadCnPage();
+  if (page === "credit-notes" && cnPage) { loadCnPage(); loadScheme(); }
   if (pushState) {
     const path = page === "home" ? "/" : "/" + page;
     if (location.pathname !== path) history.pushState({page}, "", path);
@@ -1340,8 +1349,8 @@ function cancelCreditNote(cnId, orderId) {
     if (!reason) { UI.toast("Add a reason to cancel", { type: "error" }); return; }
     const r = await fetch(`/api/credit-notes/${cnId}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) }).then(x => x.json()).catch(() => ({ ok: false, error: "Could not reach the server" }));
     if (!r.ok) { UI.toast(r.error || "Could not cancel the credit note", { type: "error" }); return; }
-    close(); UI.toast("Credit note cancelled", { type: "success" }); loadCreditNotes(orderId);
-    if (document.getElementById("page-credit-notes") && !document.getElementById("page-credit-notes").classList.contains("hidden")) loadCnPage();
+    close(); UI.toast("Credit note cancelled", { type: "success" }); if (orderId) loadCreditNotes(orderId);
+    if (document.getElementById("page-credit-notes") && !document.getElementById("page-credit-notes").classList.contains("hidden")) { loadCnPage(); if (document.getElementById("schemeMonth")?.value) loadScheme(); }
   });
 }
 
@@ -1372,16 +1381,73 @@ async function loadCnPage() {
   list.innerHTML = `<div class="cn-table">` + r.notes.map(n => `
     <div class="cn-trow${n.status === "cancelled" ? " cn-void" : ""}">
       <div><span class="cn-no">${escapeHtml(n.cn_no)}</span><div class="cn-meta">${d(n.created_at)}${n.issued_by ? " · " + escapeHtml(n.issued_by) : ""}</div></div>
-      <div><b>${escapeHtml(n.client_name)}</b><div class="cn-meta">Invoice ${escapeHtml(n.order_no)}</div></div>
+      <div><b>${escapeHtml(n.client_name)}</b><div class="cn-meta">${n.cn_type === "scheme" ? `<span class="sch-chip">Scheme</span> ${escapeHtml(_schemeMonthLabel(n.scheme_month))}` : `Invoice ${escapeHtml(n.order_no)}`}</div></div>
       <div class="cn-meta">${escapeHtml(n.reason)}${n.status === "cancelled" ? ` · cancelled${n.cancel_reason ? ": " + escapeHtml(n.cancel_reason) : ""}` : ""}</div>
       <div class="cn-amt">${fmt(n.amount)}${n.discount_pct != null ? ` <small>(${Number(n.discount_pct).toFixed(1).replace(/\.0$/, "")}%)</small>` : ""}</div>
       <div class="cn-act">
         <a class="btn-option btn-sm" href="/api/credit-notes/${n.id}/pdf">PDF</a>
-        ${n.status === "issued" ? `<button type="button" class="btn-option btn-sm" onclick="cancelCreditNote(${n.id}, ${n.order_id})">Cancel</button>` : ""}
+        ${n.status === "issued" ? `<button type="button" class="btn-option btn-sm" onclick="cancelCreditNote(${n.id}, ${n.order_id || "null"})">Cancel</button>` : ""}
       </div>
     </div>`).join("") + `</div>`;
 }
 function exportCreditNotes() { window.location = "/api/credit-notes/export?" + _cnParams(); }
+
+// ── Prompt-payment scheme: the month's credit notes, outlet by outlet ──────
+function _schemeMonthLabel(v) {
+  if (!v) return "";
+  const [y, m] = String(v).slice(0, 7).split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+}
+const _SCHEME_STATUS = { ready: ["Ready to issue", "ok"], waiting: ["Deadline still open", "warn"], issued: ["Issued", "done"], none: ["Not earned", "off"], special_price: ["Special price", "off"] };
+function _schemeDefaultMonth() {
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+}
+async function loadScheme() {
+  const box = document.getElementById("schemeOut"), mEl = document.getElementById("schemeMonth");
+  if (!box || !mEl) return;
+  if (!mEl.value) mEl.value = _schemeDefaultMonth();
+  box.innerHTML = `<div class="searching">Loading…</div>`;
+  let r;
+  try { r = await fetch("/api/scheme/preview?month=" + encodeURIComponent(mEl.value)).then(x => x.json()); }
+  catch (_) { r = { ok: false, error: "Could not reach the server" }; }
+  if (!r.ok) { box.innerHTML = `<div class="opt-error">${escapeHtml(r.error || "Could not load the scheme run")}</div>`; return; }
+  const t = r.totals, dl = r.can_issue_from ? new Date(r.can_issue_from + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+  const note = r.can_issue ? "" : (dl ? `<div class="opt-muted" style="margin-top:6px">Credit notes for ${escapeHtml(r.month_label)} can be issued after ${escapeHtml(dl)}, once every payment deadline has passed.</div>` : "");
+  const rows = r.rows.map(x => {
+    const st = _SCHEME_STATUS[x.status] || [x.status, "off"];
+    const lines = [];
+    if (x.billing_credit) lines.push(`Credit billing ${fmt(x.billing_credit)}`);
+    if (x.billing_advance) lines.push(`Advance ${fmt(x.billing_advance)}`);
+    const why = x.status === "ready" || x.status === "issued" || x.status === "waiting" ? (x.reason || "").replace(/^Prompt-payment scheme, [^:]+: /, "") : (x.notes || []).join(". ");
+    const extra = x.excluded_orders && x.excluded_orders.length ? ` · ${x.excluded_orders.length} discounted order${x.excluded_orders.length > 1 ? "s" : ""} left out` : "";
+    return `<div class="cn-trow">
+      <div><b>${escapeHtml(x.business_name)}</b><div class="cn-meta">${escapeHtml(x.city || "")}${x.fssai_no ? "" : " · no FSSAI on file"}</div></div>
+      <div class="cn-meta">${lines.join(" · ")}</div>
+      <div class="cn-meta">${escapeHtml(why)}${escapeHtml(extra)}${x.cn_no ? ` · ${escapeHtml(x.cn_no)}` : ""}</div>
+      <div class="cn-amt">${x.amount ? fmt(x.amount) : "—"}</div>
+      <div><span class="sch-chip sch-${st[1]}">${st[0]}</span></div>
+    </div>`;
+  }).join("");
+  box.innerHTML = `<div class="cn-totals">
+      <div><b>${fmt(t.ready_amount)}</b><span>${t.ready} outlet${t.ready === 1 ? "" : "s"} ready for a credit note</span></div>
+      <div><b>${t.outlets}</b><span>outlets billed in ${escapeHtml(r.month_label)}</span></div>
+      ${t.issued ? `<div><b>${t.issued}</b><span>already issued</span></div>` : ""}
+    </div>
+    ${t.ready ? `<button type="button" class="btn-primary" id="schemeIssue" ${r.can_issue ? "" : "disabled"} onclick="issueScheme('${escapeHtml(r.month)}', ${t.ready}, ${t.ready_amount})">Issue ${t.ready} credit note${t.ready === 1 ? "" : "s"}</button>` : ""}
+    ${note}
+    <div class="cn-table" style="margin-top:12px">${rows || `<div class="opt-muted" style="padding:14px 0">No billing in ${escapeHtml(r.month_label)}.</div>`}</div>`;
+}
+async function issueScheme(month, count, amount) {
+  if (!await UI.confirm(`Issue ${count} scheme credit note${count === 1 ? "" : "s"} for ${fmt(amount)} in total? Each is numbered and adjusted against the outlet's future invoices. A wrong one can be cancelled, and its number stays in the series.`)) return;
+  const btn = document.getElementById("schemeIssue"); if (btn) { btn.disabled = true; btn.textContent = "Issuing…"; }
+  const r = await fetch("/api/scheme/issue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ month }) }).then(x => x.json()).catch(() => ({ ok: false, error: "Could not reach the server" }));
+  if (!r.ok) { UI.toast(r.error || "Could not issue the credit notes", { type: "error" }); }
+  else {
+    UI.toast(`${r.issued.length} credit note${r.issued.length === 1 ? "" : "s"} issued, ${fmt(r.total)}` + (r.failed.length ? `\n${r.failed.length} could not be issued: ${r.failed[0].error}` : ""), { type: r.failed.length ? "error" : "success" });
+  }
+  loadScheme(); loadCnPage();
+}
 
 function cnChip(o) {
   const c = !o.is_sample && IS_ADMIN ? cnSummary[o.id] : null;
@@ -1609,15 +1675,26 @@ function toggleGroup(name) {
   renderOrders();
 }
 
-async function markPaid(orderId) {
-  _setBusy(orderId);
-  const res = await fetch(`/api/dashboard/orders/${orderId}/mark-paid`, {method: "POST"}).then(r => r.json());
-  _clearBusy();
-  if (!res.ok) {
-    alert(res.error || "Could not mark payment");
-    return;
-  }
-  loadOrders();
+function markPaid(orderId) {
+  const today = new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD, local
+  const { wrap, close } = _cnDialog(`
+    <h3>Record payment</h3>
+    <p>Enter the date the money reached the bank. The prompt-payment scheme's payment deadlines run on this date.</p>
+    <label class="rpt-label">Bank credit date</label>
+    <input id="payDate" class="search-input" type="date" max="${today}" value="${today}">
+    <div class="ui-confirm-actions"><button type="button" class="btn-option" data-cancel>Cancel</button><button type="button" class="btn-primary" id="payGo">Record payment</button></div>`);
+  wrap.querySelector("#payGo").addEventListener("click", async () => {
+    const d = wrap.querySelector("#payDate").value;
+    if (!d) { UI.toast("Enter the bank credit date", { type: "error" }); return; }
+    close();
+    _setBusy(orderId);
+    const res = await fetch(`/api/dashboard/orders/${orderId}/mark-paid`, {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ bank_credit_date: d }),
+    }).then(r => r.json()).catch(() => ({ ok: false, error: "Could not reach the server" }));
+    _clearBusy();
+    if (!res.ok) { UI.toast(res.error || "Could not mark payment", { type: "error" }); return; }
+    loadOrders();
+  });
 }
 
 async function approveOrder(orderId) {
@@ -2014,6 +2091,7 @@ function clientRowHtml(c) {
         <input id="client-name-${c.id}" class="search-input" placeholder="Business Name" value="${escapeHtml(c.business_name || "")}">
         <input id="client-gstin-${c.id}" class="search-input mt8" placeholder="GSTIN" value="${escapeHtml(c.gstin)}">
         <input id="client-fssai-${c.id}" class="search-input mt8" placeholder="FSSAI No" value="${escapeHtml(c.fssai_no || "")}">
+        <label class="mt8" style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="client-special-${c.id}" ${c.special_price ? "checked" : ""}> Special price: not part of the prompt-payment scheme</label>
         <div id="client-error-${c.id}" class="opt-error mt8"></div>
         <button class="btn-option btn-sm mt8" onclick="submitClientEdit(${c.id})">Save Changes</button>
       </div>
@@ -2225,6 +2303,7 @@ async function submitClientEdit(clientId) {
     business_name: document.getElementById(`client-name-${clientId}`).value.trim(),
     gstin: document.getElementById(`client-gstin-${clientId}`).value.trim(),
     fssai_no: document.getElementById(`client-fssai-${clientId}`).value.trim(),
+    special_price: !!document.getElementById(`client-special-${clientId}`)?.checked,
   };
   const res = await fetch(`/api/admin/clients/${clientId}`, {
     method: "PATCH", headers: {"Content-Type": "application/json"},
