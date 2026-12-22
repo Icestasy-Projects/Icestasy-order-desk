@@ -75,3 +75,35 @@ def test_versioned_assets_are_cached_for_a_year():
     assert versioned.status_code == 200
     assert "immutable" in versioned.headers["Cache-Control"]
     assert "immutable" not in c.get("/static/ui.css").headers["Cache-Control"]
+
+
+class _Chain:
+    """Stands in for the Supabase client: any query chain returns the canned rows."""
+    def __init__(self, rows=None, rpc_result=None):
+        self.rows, self.rpc_result, self.rpc_calls = rows or [], rpc_result, []
+
+    def schema(self, _):
+        return self
+
+    def from_(self, _):
+        return self
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self
+
+    def rpc(self, name, *a, **k):
+        self.rpc_calls.append(name)
+        return type("Call", (), {"execute": lambda s: type("R", (), {"data": self.rpc_result})()})()
+
+    def execute(self):
+        return type("R", (), {"data": self.rows})()
+
+
+def test_clients_page_gets_order_counts_from_the_grouped_query(monkeypatch):
+    fake = _Chain(rows=[{"id": 7, "business_name": "A", "city": "Delhi", "addresses": [], "gstin": None, "gst_status": None},
+                        {"id": 8, "business_name": "B", "city": "Pune", "addresses": [], "gstin": None, "gst_status": None}],
+                  rpc_result={"7": 12})
+    monkeypatch.setattr(oe, "_sb", lambda: fake)
+    out = {c["id"]: c["order_count"] for c in oe.list_clients()}
+    assert out == {7: 12, 8: 0}
+    assert fake.rpc_calls == ["client_order_counts"]
