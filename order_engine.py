@@ -4,7 +4,10 @@ import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
-from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache, wraps
+import threading
+import time
 from postgrest.exceptions import APIError
 from order_status import (APPROVED, BILLABLE, CANCELLED, CANCELLED_LIKE, COMPLETION_BLOCKED,
                           DELIVERED, FINAL_FOR_APPROVAL, PENDING, statuses_for)
@@ -31,19 +34,37 @@ def _generate_temp_password(length: int = 12) -> str:
 _PAGE_SIZE = 1000  # PostgREST's default max rows per request — must page past it explicitly.
 
 
+_PAGE_PARALLEL = 4  # pages fetched at once once the first page comes back full
+
+
 def _fetch_all_pages(build_query) -> list:
     """build_query(start, end) must return a fresh, unexecuted query with .range(start, end)
     applied — PostgREST silently caps unbounded selects at _PAGE_SIZE rows, so anything that
-    can plausibly exceed that (orders, order_lines) has to be paged through explicitly."""
-    rows = []
-    start = 0
-    while True:
-        batch = build_query(start, start + _PAGE_SIZE - 1).execute().data
-        rows.extend(batch)
-        if len(batch) < _PAGE_SIZE:
-            break
-        start += _PAGE_SIZE
-    return rows
+    can plausibly exceed that (orders, order_lines) has to be paged through explicitly.
+
+    The first page is fetched alone; if it is full, the following pages are fetched
+    _PAGE_PARALLEL at a time rather than one after another (rows stay in page order)."""
+    rows = list(build_query(0, _PAGE_SIZE - 1).execute().data)
+    if len(rows) < _PAGE_SIZE:
+        return rows
+
+    def fetch(start):
+        return build_query(start, start + _PAGE_SIZE - 1).execute().data
+
+    start = _PAGE_SIZE
+    with ThreadPoolExecutor(max_workers=_PAGE_PARALLEL) as pool:
+        while True:
+            starts = [start + i * _PAGE_SIZE for i in range(_PAGE_PARALLEL)]
+            finished = False
+            for batch in pool.map(fetch, starts):
+                rows.extend(batch)
+                if len(batch) < _PAGE_SIZE:
+                    finished = True
+                    break
+            if finished:
+                return rows
+            start += _PAGE_PARALLEL * _PAGE_SIZE
+
 
 # Business days are Indian days. The server (Vercel) runs in UTC, so a bare
 # date.today() or created_at[:10] is the previous day for anything between
@@ -297,9 +318,44 @@ def search_clients(query: str) -> list:
     return result.data
 
 
+# The New Order page asks for every active client each time it opens. The list changes rarely,
+# so each warm server instance keeps it for a short time. Anything that changes a client
+# clears it, and the short expiry covers changes made on another instance.
+_CLIENTS_LITE_TTL = 30
+_clients_lite_cache = {"at": 0.0, "data": None}
+_clients_lite_lock = threading.Lock()
+
+
+def invalidate_clients_cache() -> None:
+    with _clients_lite_lock:
+        _clients_lite_cache["data"] = None
+
+
+def clears_clients_cache(fn):
+    """Drop the cached client list once the wrapped change has finished (or failed part-way)."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            invalidate_clients_cache()
+    return wrapper
+
+
 def list_clients_lite() -> list:
     """Every active client's id/name/contact plus city — lightweight for the
     'browse all clients' dropdown while supporting BU-level filtering."""
+    with _clients_lite_lock:
+        cached = _clients_lite_cache["data"]
+        if cached is not None and time.monotonic() - _clients_lite_cache["at"] < _CLIENTS_LITE_TTL:
+            return cached
+    data = _load_clients_lite()
+    with _clients_lite_lock:
+        _clients_lite_cache["data"], _clients_lite_cache["at"] = data, time.monotonic()
+    return data
+
+
+def _load_clients_lite() -> list:
     sb = _sb()
     clients = _fetch_all_pages(lambda start, end: (
         sb.schema("sales").from_("clients")
@@ -312,6 +368,7 @@ def list_clients_lite() -> list:
     return clients
 
 
+@clears_clients_cache
 def register_client(data: dict, registered_by: int) -> dict:
     sb = _sb()
     business_name = (data.get("business_name") or "").strip()
@@ -1648,12 +1705,8 @@ def list_clients(role: str | None = None, region: str = "") -> list:
                 "gstin, fssai_no, gst_status, city, addresses(id, address_type, line1, line2, city, locality, state, pincode, gstin, is_default)")
         .eq("status", "active").order("business_name").order("id").range(start, end)
     ))
-    order_counts = {}
-    orders = _fetch_all_pages(lambda start, end: (
-        sb.schema("sales").from_("orders").select("client_id").order("id").range(start, end)
-    ))
-    for o in orders:
-        order_counts[o["client_id"]] = order_counts.get(o["client_id"], 0) + 1
+    # One grouped count in the database instead of downloading every order just to tally them.
+    order_counts = {int(k): v for k, v in (sb.schema("sales").rpc("client_order_counts").execute().data or {}).items()}
     for c in clients:
         addrs = c.get("addresses") or []
         default_addr = next((a for a in addrs if a.get("is_default")), addrs[0] if addrs else None)
@@ -1949,6 +2002,7 @@ def list_tally_sales(from_date: str | None = None, to_date: str | None = None) -
     return out
 
 
+@clears_clients_cache
 def delete_client(client_id: int) -> dict:
     sb = _sb()
     orders = sb.schema("sales").from_("orders").select("id").eq("client_id", client_id).limit(1).execute()
@@ -1964,6 +2018,7 @@ def delete_client(client_id: int) -> dict:
     return res.data[0]
 
 
+@clears_clients_cache
 def update_client(client_id: int, data: dict) -> dict:
     sb = _sb()
     updates = {}
@@ -1991,6 +2046,7 @@ def update_client(client_id: int, data: dict) -> dict:
     return res.data[0]
 
 
+@clears_clients_cache
 def bulk_update_clients_city(client_ids: list, city: str) -> int:
     sb = _sb()
     city = (city or "").strip() or None
@@ -1998,6 +2054,7 @@ def bulk_update_clients_city(client_ids: list, city: str) -> int:
     return len(res.data) if res.data else 0
 
 
+@clears_clients_cache
 def bulk_delete_clients(client_ids: list) -> dict:
     sb = _sb()
     orders = sb.schema("sales").from_("orders").select("client_id").in_("client_id", client_ids).execute()
