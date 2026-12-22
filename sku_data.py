@@ -87,10 +87,12 @@ FORMAT_ALIASES = {
     "4l": 1, "4 l": 1, "bulk": 1, "tub": 1, "four litre": 1,
     "ltr": 1, "litre": 1, "liter": 1, "box": 1, "boxes": 1,
     "12sq": 2, "12 sq": 2, "square": 2, "12 square": 2,
+    "12 cups": 2, "12 cup": 2, "12cups": 2, "12cup": 2,
     "sample": 3, "samples": 3, "50ml": 3, "50 ml": 3,
     "extras": 4, "extra": 4,
     "b2b": 5, "b2b add-on": 5, "add-on": 5, "addon": 5,
     "500ml": 6, "500 ml": 6,
+    "150ml": 9, "150 ml": 9,
 }
 
 # Mirrors the real sales.skus / sales.flavours / sales.pack_formats data exactly
@@ -133,8 +135,8 @@ _FLAVOURS = {
     483: "Turkish Hazelnut", 484: "Vegan Strawberry", 485: "White Knight",
 }
 _FORMATS = {
-    1: ("4L Bulk", False), 2: ("12 Square", False), 3: ("50 ml Samples", True),
-    6: ("500ml", False),
+    1: ("4L Bulk", False), 2: ("12 Cups", False), 3: ("50 ml Samples", True),
+    6: ("500ml", False), 9: ("150ml", False),
 }
 # (sku_code, flavour_id, pack_format_id) — one row per real active SKU
 _SKU_ROWS = [
