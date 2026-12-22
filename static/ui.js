@@ -221,6 +221,16 @@
     })(start);
   };
 
+  /* ── Title rise: a short fade and lift; restarts on every visit ────── */
+  UI.rise = function (els) {
+    Array.prototype.forEach.call(els || [], function (el, i) {
+      el.classList.remove("title-in");
+      void el.offsetWidth;
+      el.style.animationDelay = i ? "80ms" : "";
+      el.classList.add("title-in");
+    });
+  };
+
   /* ── Delete collapse ───────────────────────────────────────────────── */
   UI.collapse = function (el) {
     return new Promise(function (resolve) {
