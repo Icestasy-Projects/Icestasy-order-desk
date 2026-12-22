@@ -361,3 +361,9 @@ document.addEventListener("DOMContentLoaded", function () {
     if (document.body) { ensure().className = "topbar run"; }
   });
 })();
+
+/* Bottom nav can hold more tabs than fit on a phone (admins have 8): keep the current one in view. */
+document.addEventListener("DOMContentLoaded", function () {
+  var cur = document.querySelector(".tab-bar .tab-btn.active");
+  if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: "center", block: "nearest" });
+});

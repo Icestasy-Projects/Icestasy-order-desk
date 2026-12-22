@@ -1417,7 +1417,7 @@ function orderRow(o) {
   return `
     <div class="swipe-wrap">
     ${trayBtns ? `<div class="swipe-tray">${trayBtns}</div>` : ""}
-    <div class="dash-order-row">
+    <div class="dash-order-row${isOpen ? " is-open" : ""}">
       <div class="dash-order-main" data-order-key="${orderKey(o.id, o.is_sample)}" onclick="toggleOrderLines(${o.id}, ${!!o.is_sample})" style="cursor:pointer">
         <div class="dash-order-top">
           <span class="dash-order-no">${isOpen ? "▾" : "▸"} ${escapeHtml(o.order_no)}${sampleBadge}</span>
