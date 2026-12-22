@@ -697,7 +697,7 @@ function renderFormatButtons() {
   const options = flavourOptionsCache || [];
   const formats = {};
   options.forEach(s => { formats[s.pack_format_id] = s.pack_format_name; });
-  const sorted = Object.entries(formats).sort((a, b) => a[1].localeCompare(b[1]));
+  const sorted = Object.entries(formats).sort((a, b) => UI.comparePackFormats(a[1], b[1]));
   const box = document.getElementById("skuFormatBtns");
   box.innerHTML = sorted.map(([id, name]) =>
     `<button class="btn-option${selectedPackFormat === Number(id) ? " active" : ""}" onclick="selectPackFormat(${id})">${escapeHtml(name)}</button>`

@@ -9,6 +9,16 @@
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var UI = (window.UI = window.UI || {});
 
+  /* Pack formats are always listed in this order: 4L, 12 cups, 500ml, 150ml,
+     then anything else alphabetically. */
+  var PACK_ORDER = ["4L Bulk", "12 Cups", "500ml", "150ml"];
+  UI.comparePackFormats = function (a, b) {
+    var ia = PACK_ORDER.indexOf(a), ib = PACK_ORDER.indexOf(b);
+    ia = ia === -1 ? PACK_ORDER.length : ia;
+    ib = ib === -1 ? PACK_ORDER.length : ib;
+    return ia - ib || String(a).localeCompare(String(b));
+  };
+
   /* ── Theme + circular wipe ─────────────────────────────────────────── */
   UI.theme = function () { return root.getAttribute("data-theme") === "dark" ? "dark" : "light"; };
   function applyTheme(t) {
