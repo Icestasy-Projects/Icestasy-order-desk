@@ -151,6 +151,8 @@ _PLACE_TO_CITY = {
         "hyderabad", "banjara hills", "jubilee hills", "gachibowli", "hitech city",
         "madhapur", "kondapur", "secunderabad", "begumpet", "kukatpally", "ameerpet",
         "somajiguda", "miyapur", "himayatnagar", "dilsukhnagar",
+        # Some Hyderabad clients were saved with the state typed into the city field.
+        "telangana",
     ]},
     **{p: "Bangalore" for p in ["bangalore", "bengaluru"]},
     **{p: "Delhi" for p in ["delhi", "new delhi"]},
