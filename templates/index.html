@@ -22,14 +22,6 @@
 <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
 <script src="/static/searchable-select.js?v={{ asset_v }}"></script>
 <style>
-.step-back {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: none; border: none; cursor: pointer;
-  color: var(--slate-500); font-size: 13px; font-weight: 500;
-  padding: 4px 0; margin-bottom: 8px;
-}
-.step-back:hover { color: var(--brand); }
-.step-back svg { width: 16px; height: 16px; }
 .sample-banner {
   display: none; padding: 10px 16px; background: #fef3c7; border: 1.5px solid #f59e0b;
   border-radius: var(--radius-sm); margin-bottom: 12px; font-size: 13px; font-weight: 600;
@@ -156,8 +148,6 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
 @media (max-width: 640px) {
   /* Anything typed into must be 16px+, or iOS zooms the page on focus */
   .step input, .step select, .step textarea { font-size: 16px; }
-  .step-back { min-height: 44px; font-size: 14px; margin-bottom: 0; }
-  .pill-change { min-height: 36px; padding: 6px 10px; }
   .check-row { min-height: 44px; font-size: 14px !important; }
   .check-row input[type="checkbox"] { width: 22px; height: 22px; flex-shrink: 0; }
   .item-card-qty .qty-btn, .qty-ctrl .qty-btn { width: 44px; height: 44px; font-size: 20px; }
@@ -241,7 +231,6 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
   .btn-ghost[onclick="startCollateralOnly()"] { font-size: 12px; padding: 10px 12px; }
 
   /* Step-back link */
-  .step-back { font-size: 12px; }
 }
 </style>
 <link rel="stylesheet" href="/static/ui.css?v={{ asset_v }}">
@@ -356,6 +345,7 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
   <main class="main">
     <section class="page-head"><div><h1 class="page-title">New order</h1><div class="page-sub">Pick the client, add flavours, confirm.</div></div></section>
 
+    <div id="backBar" class="back-bar hidden"></div>
     <div id="sampleBanner" class="sample-banner">&#x1f9ea; Sample Order — This order will be recorded separately for the newly onboarded client</div>
     <div id="orderSummary" class="order-summary hidden"></div>
 
@@ -375,7 +365,6 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
       </div>
 
       <div id="orderModeBox-form" class="mt16">
-        <button class="step-back" onclick="goBackToClient()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg> Back to Client</button>
         <div class="step-label">Pack format</div>
         <div class="btn-group" id="skuFormatBtns"></div>
         <div id="skuFormSection" class="mt16" style="display:none">
@@ -456,11 +445,13 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
         </div>
       </div>
 
-      <button class="btn-primary btn-green" onclick="placeOrder()">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-        Confirm &amp; Place Order
-      </button>
-      <button class="btn-ghost mt8" onclick="resetAll()">Cancel</button>
+      <div class="sticky-actions">
+        <button class="btn-ghost" onclick="resetAll()">Cancel</button>
+        <button class="btn-primary btn-green" onclick="placeOrder()">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          Confirm &amp; Place Order
+        </button>
+      </div>
     </section>
 
     <!-- STEP 6: Done -->
@@ -1457,7 +1448,7 @@ async function showConfirm() {
   document.getElementById("summaryBox").innerHTML = `
     <div class="summary-row"><span>Billing Client</span><strong>${escapeHtml(state.client?.business_name) || "—"} <button class="pill-change" onclick="changeClient()">change</button></strong></div>
     ${state.consignee && state.consignee.id !== state.client?.id ? `<div class="summary-row"><span>Consignee</span><strong>${escapeHtml(state.consignee.business_name)}</strong></div>` : ""}
-    <!-- Address row disabled for now -->
+    ${IS_ADMIN && state.address_label ? `<div class="summary-row"><span>Address</span><strong>${escapeHtml(state.address_label)}</strong></div>` : ""}
     ${resolved.length ? `<div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px"><span class="step-label" style="margin:0">Items</span><button class="pill-change" onclick="changeItems()">change</button></div>
     <table class="summary-table">
       <thead><tr><th>Item</th><th>Format</th><th>Qty</th><th>Unit</th><th>Total</th></tr></thead>
@@ -1880,8 +1871,8 @@ document.querySelectorAll("a[href]").forEach(a => {
 function renderOrderSummary() {
   const box = document.getElementById("orderSummary");
   const step = getVisibleStep();
-  const pastClient = ["step-paste","step-cart","step-collateral","step-confirm"];
-  const pastItems = ["step-cart","step-collateral","step-confirm"];
+  const pastClient = ["step-paste","step-cart","step-collateral"];
+  const pastItems = ["step-cart","step-collateral"];
   const lines = [];
 
   if (state.client && pastClient.includes(step)) {
@@ -1894,27 +1885,29 @@ function renderOrderSummary() {
     }).join("");
     lines.push(`<div class="summary-line"><span class="summary-label">Items</span><div class="summary-items-list">${chips}</div></div>`);
   }
-  if (formItemRows.length && step === "step-paste") {
-    const options = flavourOptionsCache || [];
-    const chosen = formItemRows.filter(r => r.skuId);
-    if (chosen.length) {
-      const chips = chosen.map(r => {
-        const sku = options.find(s => String(s.id) === String(r.skuId));
-        return `<span class="summary-chip">${escapeHtml(sku ? sku.flavour_name : "Item")} x${r.qty}</span>`;
-      }).join("");
-      lines.push(`<div class="summary-line"><span class="summary-label">Items</span><div class="summary-items-list">${chips}</div></div>`);
-    }
-  }
-  if (IS_ADMIN && state.address_label && step === "step-confirm") {
-    lines.push(`<div class="summary-line"><span class="summary-label">Address</span><span class="summary-value">${state.address_label}</span></div>`);
-  }
-
   if (lines.length) {
     box.innerHTML = lines.join("");
     box.classList.remove("hidden");
   } else {
     box.classList.add("hidden");
   }
+  updateBackBar(step);
+}
+
+// Back button sits at the top of the page, under the title, so it is never below the fold.
+function updateBackBar(step) {
+  const bar = document.getElementById("backBar");
+  const targets = {
+    "step-paste": ["goBackToClient()", "Back to Client"],
+    "step-confirm": ["changeItems()", "Back to items"],
+  };
+  const t = targets[step];
+  if (!t) { bar.classList.add("hidden"); bar.innerHTML = ""; bar.dataset.step = ""; return; }
+  if (bar.dataset.step !== step) {
+    bar.innerHTML = `<button type="button" class="step-back" onclick="${t[0]}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg> ${t[1]}</button>`;
+    bar.dataset.step = step;
+  }
+  bar.classList.remove("hidden");
 }
 </script>
 </body>

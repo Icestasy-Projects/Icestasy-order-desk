@@ -651,3 +651,40 @@ html:has(> body.login-body) { overflow-x: hidden; }
   .more-sheet .icon { width: 22px; height: 22px; flex-shrink: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .more-sheet { transition: none; } }
+
+
+/* ── Back button, confirm bar, change buttons ───────────────────────────── */
+/* Back is a real button near the top of the page, not a grey text link. */
+.back-bar { display: flex; margin: -6px 0 -4px; }
+.step-back {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px;
+  padding: 0 18px 0 10px; border-radius: 999px; cursor: pointer;
+  background: var(--white); color: var(--brand-dk);
+  border: 1.5px solid var(--slate-200); font: inherit; font-size: 14px; font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06);
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.step-back:hover { background: var(--brand-soft); border-color: var(--brand); }
+.step-back:active { transform: scale(.97); }
+.step-back svg { width: 18px; height: 18px; flex-shrink: 0; }
+
+/* Confirm / Cancel stay on screen however long the order is. */
+.sticky-actions {
+  position: sticky; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; padding: 12px 0 4px;
+  background: var(--white); box-shadow: 0 -14px 14px -10px var(--white);
+}
+#step-confirm .sticky-actions .btn-ghost { margin: 0; flex: 0 0 auto; width: auto; padding: 0 22px; }
+.step .sticky-actions .btn-primary { position: static; box-shadow: none; flex: 1; width: auto; margin: 0; }
+
+/* Tighter rows so most of the confirm step fits without scrolling. */
+#step-confirm .summary-row { padding: 7px 0; }
+#step-confirm .summary-table { margin: 8px 0; }
+#step-confirm .summary-table td { padding-top: 8px; padding-bottom: 8px; }
+
+@media (max-width: 640px) {
+  .back-bar { margin: -4px 0 -2px; }
+  .step-back { min-height: 44px; }
+  .pill-change { min-height: 40px; padding: 6px 14px; }
+  .sticky-actions { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
