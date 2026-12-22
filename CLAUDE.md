@@ -17,7 +17,7 @@ Flask app on Vercel (deploys from `main`), Jinja templates, Supabase Postgres (s
 - Tally is the authority for invoices, ledgers and GST. Never generate invoice numbers that claim to be Tally's.
 - Customer invoices are printed from Tally, not from this app (the Order Desk invoice PDF is switched off on purpose). Tally's voucher number is the invoice number. The Tally import sheet carries only the internal Order ID; reading Tally's voucher number back into Order Desk comes later with the Tally agent.
 - Status model lives in `order_status.py` (draft, hold, approved, dispatched, delivered, cancelled). Completed orders are locked from editing.
-- Prices: `sales.sku_prices`, region-priced and effective-dated. Fallback is region, then default, then `roi`. All non-Mumbai regions currently use the `roi` list.
+- Prices: `sales.sku_prices`, region-priced and effective-dated. Fallback is region, then default, then `roi`. All non-Mumbai regions currently use the `roi` list. The B2C 150ml and 500ml SKUs have one list for every city, stored under region `default`.
 - Credit notes: commercial, no GST reversal, number format `CN/<FY>/<n>`. Scheme credit notes (early payment) must stay a separate type from correction credit notes.
 - Clients: a billing party can have several ship-to sites in `sales.addresses`; consignee is blank when same as billing.
 - Static assets are cache-busted with `?v={{ asset_v }}`.
