@@ -1499,7 +1499,7 @@ def _mis_sales_range(start_date: str, end_date: str) -> dict:
 
 
 def mis_daily_sales(dt: str) -> dict:
-    """Flavour-wise daily sales grouped by pack format (4L Bulk / 12 Square)."""
+    """Flavour-wise daily sales grouped by pack format (4L Bulk / 12 Cups)."""
     data = _mis_sales_range(dt, dt)
     data["date"] = dt
     return data
@@ -2563,7 +2563,7 @@ def check_stock_for_order(lines: list) -> dict:
 
 # ── Admin: flavour + SKU pricing management ─────────────────────────────────
 
-_SKU_CODE_FORMAT_TAGS = {1: "4L", 2: "12SQ", 3: "Samp", 4: "Extra", 5: "B2BAD", 6: "500ML"}
+_SKU_CODE_FORMAT_TAGS = {1: "4L", 2: "12SQ", 3: "Samp", 4: "Extra", 5: "B2BAD", 6: "500ML", 9: "150ML"}
 
 
 def list_pack_formats() -> list:

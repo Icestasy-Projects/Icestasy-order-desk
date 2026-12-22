@@ -94,7 +94,11 @@ def _groq_extract(text: str):
 _ZERO_WIDTH_RE = re.compile(r"[​‌‍﻿]")
 _LIST_MARKER_RE = re.compile(r"^\s*(?:\d+[.)]|[•\-\*])\s*")
 _QTY_LITRE_RE = re.compile(r"\b(\d+)\s*(?:ltr|litre|liter|l)\b", re.IGNORECASE)
-_DIGIT_FORMAT_RE = re.compile(r"\b(12)\s*(?:sq|square)s?\b|\b(500|50)\s*ml\b", re.IGNORECASE)
+# "12 cups" is 12 cups of 150 ml, so a trailing "of 150ml" belongs to the format
+# and must not be read as a quantity.
+_DIGIT_FORMAT_RE = re.compile(
+    r"\b(12)\s*(?:sq|square|cup)s?\b(?:\s*(?:of\s*)?150\s*ml\b)?|\b(500|150|50)\s*ml\b",
+    re.IGNORECASE)
 
 
 def _DIGIT_FORMAT_KEY(m) -> str:
@@ -261,7 +265,7 @@ def _keyword_extract(text: str):
         if litre_match:
             format_id_line = 1
             line = _QTY_LITRE_RE.sub(" ", line, count=1)
-        # Same for pack-format names that contain digits ("12 square", "50ml",
+        # Same for pack-format names that contain digits ("12 square", "12 cups", "50ml",
         # "500 ml") — otherwise "Gulqand 12 square 2" is read as qty 12.
         format_match = _DIGIT_FORMAT_RE.search(line)
         if format_match:
