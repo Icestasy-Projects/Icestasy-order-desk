@@ -311,3 +311,20 @@ def test_mark_paid_stores_the_bank_credit_date_and_rejects_the_future(sb, monkey
         order_engine.mark_payment_received(1, 9, bank_credit_date="soon")
     order_engine.mark_payment_received(1, 9, bank_credit_date="2020-03-04")
     assert inserted["bank_credit_date"] == "2020-03-04"
+
+
+def test_credit_note_queries_name_the_orders_link_explicitly(sb, monkeypatch):
+    """credit_notes now links to orders two ways (directly and through credit_note_orders), so a bare
+    orders(...) embed is ambiguous and the database refuses it. Every embed must name the direct key."""
+    seen = []
+
+    class Spy(Q):
+        def select(self, cols="*", *_a, **_k):
+            seen.append(cols)
+            return self
+    monkeypatch.setattr(sb, "from_", lambda t: Spy(sb, t))
+    sb.tables["credit_notes"], sb.tables["addresses"] = [], []
+    order_engine.list_credit_notes_all()
+    order_engine.list_tally_credit_notes()
+    embeds = [c for c in seen if "orders" in c and "order_no" in c]
+    assert len(embeds) == 2 and all("orders!credit_notes_order_id_fkey(" in c for c in embeds)

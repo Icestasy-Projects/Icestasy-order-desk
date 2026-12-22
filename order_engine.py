@@ -2877,7 +2877,7 @@ def list_tally_credit_notes(from_date: str | None = None, to_date: str | None = 
     def build(start, end):
         q = (sb.schema("sales").from_("credit_notes")
              .select("id, cn_no, cn_type, scheme_month, amount, discount_pct, reason, status, created_at, "
-                     "orders(order_no, created_at, billing_address_id), clients(business_name, gstin)")
+                     "orders:orders!credit_notes_order_id_fkey(order_no, created_at, billing_address_id), clients(business_name, gstin)")
              .order("created_at").order("id"))
         if from_date:
             q = q.gte("created_at", _ist_day_start(from_date))
@@ -2939,7 +2939,7 @@ def list_credit_notes_all(from_date: str | None = None, to_date: str | None = No
     def build(start, stop):
         q = (sb.schema("sales").from_("credit_notes")
              .select("id, cn_no, order_id, cn_type, scheme_month, discount_pct, amount, reason, status, created_at, cancelled_at, cancel_reason, "
-                     "orders(order_no, created_at), clients(business_name, city), "
+                     "orders:orders!credit_notes_order_id_fkey(order_no, created_at), clients(business_name, city), "
                      "issuer:users!credit_notes_created_by_fkey(full_name)")
              .order("created_at", desc=True).order("id", desc=True))
         if from_date:
