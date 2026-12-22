@@ -19,6 +19,7 @@ Flask app on Vercel (deploys from `main`), Jinja templates, Supabase Postgres (s
 - Status model lives in `order_status.py` (draft, hold, approved, dispatched, delivered, cancelled). Completed orders are locked from editing.
 - Prices: `sales.sku_prices`, region-priced and effective-dated. Fallback is region, then default, then `roi`. All non-Mumbai regions currently use the `roi` list. The B2C 150ml and 500ml SKUs have one list for every city, stored under region `default`.
 - Credit notes: commercial, no GST reversal, number format `CN/<FY>/<n>`. Scheme credit notes (early payment) must stay a separate type from correction credit notes.
+- Discounts are settled only by credit note, never on an order or invoice. The prompt-payment scheme (`scheme.py`) issues one scheme credit note per outlet per month. One client record is one outlet. Rates, slabs and deadlines live in `sales.scheme_rules` (data, loaded straight into the database; never commit them here, the repo is public, and tests use invented rates). Deadlines run on `payments.bank_credit_date`. Clients with `special_price` and orders with a manual discount are left out. Billing date is the order's creation date until Tally's invoice date is read back. GST treatment of scheme credit notes needs CA confirmation.
 - Clients: a billing party can have several ship-to sites in `sales.addresses`; consignee is blank when same as billing.
 - Static assets are cache-busted with `?v={{ asset_v }}`.
 
