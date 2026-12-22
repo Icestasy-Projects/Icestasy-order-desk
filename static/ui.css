@@ -590,3 +590,47 @@ select, option { background: var(--white); color: var(--slate-900); }
   .bu-trigger { padding: 8px 10px; max-width: 46vw; }
   .bu-trigger #buLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* ── Phone pass, all pages: tap targets, scrolling nav, reachable actions ─ */
+@media (hover: none) and (pointer: coarse) {
+  /* Actions stay swipeable, and are also shown once an order is opened */
+  .swipe-wrap .dash-order-row.is-open .dash-order-side .btn-option,
+  .swipe-wrap .dash-order-row.is-open .dash-order-side .btn-edit-order { display: inline-flex; min-height: 44px; align-items: center; }
+}
+@media (max-width: 640px) {
+  /* Bottom nav: scroll sideways rather than crush eight labels into 390px */
+  .tab-bar-inner { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
+  .tab-bar-inner::-webkit-scrollbar { display: none; }
+  .tab-btn { flex: 0 0 auto; min-width: 68px; padding-left: 6px; padding-right: 6px; white-space: nowrap; scroll-snap-align: center; }
+  .tab-btn.tab-new { min-width: 84px; }
+
+  /* Tap targets: 44px minimum */
+  .bu-trigger { min-height: 40px; }
+  .tab-btn-flat, .fm-filter-chip, .mis-mode-btn { min-height: 40px; }
+  .btn-option.btn-sm, .btn-ghost, .fm-btn { min-height: 44px; }
+  .link-btn { min-height: 44px; padding: 10px 12px; }
+  .panel-grip { padding: 10px; }
+  .mis-nav-btn { width: 44px; height: 44px; }
+  .mis-date-input { min-height: 44px; font-size: 16px; }
+  .dash-group-header, .step button.dash-group-header { min-height: 48px; }
+  .dash-group-header > button { min-height: 44px; }
+  .mis-today-btn { min-height: 44px; }
+  input[type="checkbox"].client-checkbox, #showInactiveTeam, #selectAllCb, .fm-checkbox-label input[type="checkbox"] { width: 22px; height: 22px; }
+  .fm-checkbox-label { min-height: 44px; font-size: 14px; }
+  .step input, .step select, .step textarea, .search-input, .fm-search { font-size: 16px; }
+  /* Wide data stays inside its card and scrolls there */
+  .step table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .modal-card, .modal-box { max-height: 86vh; overflow-y: auto; }
+  .edit-order-panel { max-height: 90vh; overflow-y: auto; width: calc(100vw - 24px); padding: 18px 16px; }
+}
+@media (max-width: 640px) {
+  .edit-order-panel .btn-group, .register-form .btn-group { flex-direction: column; align-items: stretch; }
+  .edit-order-panel .btn-group > button, .register-form .btn-group > button, .register-form .btn-ghost { width: 100%; }
+}
+@media (max-width: 480px) {
+  .panel .tab-btn-flat { padding-left: 9px; padding-right: 9px; font-size: 13px; white-space: nowrap; }
+}
+/* Login: the blurred background blobs stuck out 120px to the right and made phones zoom out
+   and pan sideways. Clip them to the screen. */
+.login-body { overflow: clip; }
+html:has(> body.login-body) { overflow-x: hidden; }
