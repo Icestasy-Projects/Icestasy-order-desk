@@ -2889,7 +2889,7 @@ function renderStock() {
   const groups = {};
   filtered.forEach(s => (groups[s.pack_format_name] = groups[s.pack_format_name] || []).push(s));
   const searching = !!q;
-  box.innerHTML = Object.entries(groups).map(([type, items]) => {
+  box.innerHTML = Object.entries(groups).sort((a, b) => UI.comparePackFormats(a[0], b[0])).map(([type, items]) => {
     const isOpen = searching || expandedStockType === type;
     const critical = items.filter(s => s.stock_status === "critical").length;
     const safeType = escapeHtml(JSON.stringify(type));
@@ -2979,7 +2979,7 @@ function renderCityStock() {
     if (isOpen) {
       const typeGroups = {};
       items.forEach(s => (typeGroups[s.pack_format_name] = typeGroups[s.pack_format_name] || []).push(s));
-      body = Object.keys(typeGroups).sort()
+      body = Object.keys(typeGroups).sort(UI.comparePackFormats)
         .map(type => cityStockTypeTableHtml(type, typeGroups[type])).join("");
     }
     return `
