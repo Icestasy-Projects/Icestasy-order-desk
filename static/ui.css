@@ -598,12 +598,6 @@ select, option { background: var(--white); color: var(--slate-900); }
   .swipe-wrap .dash-order-row.is-open .dash-order-side .btn-edit-order { display: inline-flex; min-height: 44px; align-items: center; }
 }
 @media (max-width: 640px) {
-  /* Bottom nav: scroll sideways rather than crush eight labels into 390px */
-  .tab-bar-inner { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
-  .tab-bar-inner::-webkit-scrollbar { display: none; }
-  .tab-btn { flex: 0 0 auto; min-width: 68px; padding-left: 6px; padding-right: 6px; white-space: nowrap; scroll-snap-align: center; }
-  .tab-btn.tab-new { min-width: 84px; }
-
   /* Tap targets: 44px minimum */
   .bu-trigger { min-height: 40px; }
   .tab-btn-flat, .fm-filter-chip, .mis-mode-btn { min-height: 40px; }
@@ -634,3 +628,26 @@ select, option { background: var(--white); color: var(--slate-900); }
    and pan sideways. Clip them to the screen. */
 .login-body { overflow: clip; }
 html:has(> body.login-body) { overflow-x: hidden; }
+
+/* ── Phone bottom nav: four key tabs plus "More" ─────────────────────────── */
+.tab-more, .more-sheet, .more-backdrop { display: none; }
+@media (max-width: 959px) {
+  .tab-bar.has-more .tab-overflow { display: none; }
+  .tab-bar.has-more .tab-more { display: flex; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; background: none; }
+  .tab-bar.has-more .tab-more.active, .tab-bar.has-more .tab-more[aria-expanded="true"] { color: var(--brand); background: var(--brand-soft); }
+  .tab-btn.tab-new { flex-grow: 1.25; }
+  .more-backdrop { position: fixed; inset: 0; z-index: 53; background: rgba(33,23,31,.35); }
+  .more-backdrop.open { display: block; }
+  .more-sheet {
+    position: fixed; left: 8px; right: 8px; bottom: calc(var(--nav-h, 72px) + 8px); z-index: 54;
+    background: var(--white); border: 1px solid var(--slate-200); border-radius: 22px; box-shadow: var(--shadow-lg);
+    padding: 8px; max-height: 60vh; overflow-y: auto; display: block; visibility: hidden; transform: translateY(12px); opacity: 0; pointer-events: none;
+    transition: transform .22s var(--ease), opacity .18s ease, visibility 0s .22s;
+  }
+  .more-sheet.open { visibility: visible; transform: none; opacity: 1; pointer-events: auto; transition-delay: 0s; }
+  .more-sheet > * { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 0 14px; border: 0; background: none; text-align: left; border-radius: 14px; color: var(--slate-900); font: 700 15px var(--font-ui); text-decoration: none; cursor: pointer; }
+  .more-sheet > *:active, .more-sheet > *:hover { background: var(--slate-100); }
+  .more-sheet > .active { background: var(--brand-soft); color: var(--brand); }
+  .more-sheet .icon { width: 22px; height: 22px; flex-shrink: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .more-sheet { transition: none; } }
