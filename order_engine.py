@@ -1706,7 +1706,7 @@ def list_clients(role: str | None = None, region: str = "") -> list:
         .eq("status", "active").order("business_name").order("id").range(start, end)
     ))
     # One grouped count in the database instead of downloading every order just to tally them.
-    order_counts = {int(k): v for k, v in (sb.schema("sales").rpc("client_order_counts").execute().data or {}).items()}
+    order_counts = {int(k): v for k, v in (sb.schema("sales").rpc("client_order_counts", {}).execute().data or {}).items()}
     for c in clients:
         addrs = c.get("addresses") or []
         default_addr = next((a for a in addrs if a.get("is_default")), addrs[0] if addrs else None)
