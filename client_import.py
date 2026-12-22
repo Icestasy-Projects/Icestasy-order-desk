@@ -15,7 +15,7 @@ import csv
 import io
 import re
 
-from order_engine import _fetch_all_pages, _sb, _state_code_for, city_for_place
+from order_engine import _fetch_all_pages, _sb, _state_code_for, city_for_place, clears_clients_cache
 
 MAX_ROWS = 2000
 MAX_BYTES = 2 * 1024 * 1024
@@ -330,6 +330,7 @@ def _err_text(e) -> str:
     return (str(e) or e.__class__.__name__)[:200]
 
 
+@clears_clients_cache
 def commit_batch(rows: list, registered_by: int, sb=None) -> dict:
     """rows: [{"row": <excel row>, "data": {canonical fields}}], at most MAX_BATCH."""
     if not isinstance(rows, list) or not rows:

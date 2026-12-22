@@ -54,7 +54,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 SESSION_MAX_HOURS = 18
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=SESSION_MAX_HOURS)
 
-PUBLIC_ENDPOINTS = {"login", "static"}
+PUBLIC_ENDPOINTS = {"login", "static", "healthz"}
 PASSWORD_CHANGE_ENDPOINTS = {"login", "static", "change_password", "logout"}
 ADMIN_ROLE = "admin"  # unified role: full access, add clients, approve/reject orders for invoicing
 # Admin sees everything; regional heads see their region's orders/team, not just their own.
@@ -225,7 +225,7 @@ def _asset_version() -> str:
     instead of using a day-old cached copy."""
     import hashlib
     h = hashlib.md5()
-    for name in ("ui.css", "ui.js"):
+    for name in ("ui.css", "ui.js", "style.css", "searchable-select.js"):
         try:
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", name), "rb") as f:
                 h.update(f.read())
@@ -248,7 +248,11 @@ def add_no_cache_headers(response):
     # authenticated page after a login/logout state change — always re-check
     # with the server instead of rendering a cached snapshot.
     if request.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        # Files linked with ?v=<build> change URL on every deploy, so they can be kept a year.
+        if request.args.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "public, max-age=86400"
     else:
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
@@ -325,6 +329,13 @@ def index():
 for _tab in DASHBOARD_TABS:
     app.add_url_rule(f"/{_tab}", endpoint=f"page_{_tab}",
                       view_func=lambda tab=_tab: _render_dashboard(tab))
+
+
+@app.route("/healthz")
+def healthz():
+    """Does no database work: an uptime monitor can call this every few minutes to keep the
+    server instance warm, so the first person of the day does not wait for it to start."""
+    return jsonify({"ok": True})
 
 
 @app.route("/new-order")
