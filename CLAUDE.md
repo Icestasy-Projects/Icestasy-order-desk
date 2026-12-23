@@ -7,7 +7,7 @@ Flask app on Vercel (deploys from `main`), Jinja templates, Supabase Postgres (s
 - Merge a pull request only when told to.
 - GST statements need CA confirmation.
 - UI work: change look and function only, never business logic.
-- The link between Order Desk and Ops is on hold by decision.
+- The link between Order Desk and Ops is on hold by decision. The one database-level exception: `production.fg_dispatches.order_id` has a foreign key to `sales.orders(id)`, so a dispatch cannot point at an order that does not exist (and an order with dispatches cannot be deleted).
 - Old order data is test data.
 - Never put personal or project details into requests to external services.
 - Commit messages and PR bodies carry no model identifiers.
@@ -16,7 +16,7 @@ Flask app on Vercel (deploys from `main`), Jinja templates, Supabase Postgres (s
 - `orders.total_amount` is the pre-GST taxable value. GST is computed in `invoicing.py`. CGST+SGST only (`IGST_ENABLED=False`); there is a ledger per state.
 - Tally is the authority for invoices, ledgers and GST. Never generate invoice numbers that claim to be Tally's.
 - Customer invoices are printed from Tally, not from this app (the Order Desk invoice PDF is switched off on purpose). Tally's voucher number is the invoice number. The Tally import sheet carries only the internal Order ID; reading Tally's voucher number back into Order Desk comes later with the Tally agent.
-- Status model lives in `order_status.py` (draft, hold, approved, dispatched, delivered, cancelled). Completed orders are locked from editing.
+- Status model lives in `order_status.py` (draft, hold, approved, dispatched, delivered, cancelled). Completed orders are locked from editing. The database enforces the same six values with a check constraint on `sales.orders.status` and `sales.sample_orders.status`; the `normalize_order_status` trigger still maps old importer values (confirmed, paid, ...) to a canonical one before the check runs.
 - Prices: `sales.sku_prices`, region-priced and effective-dated. Fallback is region, then default, then `roi`. All non-Mumbai regions currently use the `roi` list. The B2C 150ml and 500ml SKUs have one list for every city, stored under region `default`.
 - Credit notes: commercial, no GST reversal, number format `CN/<FY>/<n>`. Scheme credit notes (early payment) must stay a separate type from correction credit notes.
 - Discounts are settled only by credit note, never on an order or invoice. The prompt-payment scheme (`scheme.py`) issues one scheme credit note per outlet per month. One client record is one outlet. Rates, slabs and deadlines live in `sales.scheme_rules` (data, loaded straight into the database; never commit them here, the repo is public, and tests use invented rates). Deadlines run on `payments.bank_credit_date`. Clients with `special_price` and orders with a manual discount are left out. Billing date is the order's creation date until Tally's invoice date is read back. GST treatment of scheme credit notes needs CA confirmation.
