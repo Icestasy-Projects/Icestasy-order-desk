@@ -34,7 +34,7 @@ from order_engine import (
     approve_stock_request, reject_stock_request, city_stock_summary,
     list_tally_sales,
     create_sample_order, list_sample_orders, get_sample_order_lines,
-    fetch_sample_report_order_lines, get_client_for_form,
+    fetch_sample_report_order_lines,
 )
 # invoicing/reports pull in reportlab, Pillow and openpyxl — heavy C-extension
 # imports that only the invoice-download and Excel-export routes need. Kept as
@@ -565,19 +565,6 @@ def api_same_day_edit(order_id):
             role=session.get("role"), comment=body.get("notes"),
             expected_updated_at=body.get("expected_updated_at"),
         )
-        delta = order.pop("sheet_delta", [])
-        if delta:   # keep the B2B Google Form sheet in step with what was added
-            try:
-                from google_form_sync import submit_order_to_google_form
-                client_info = get_client_for_form(order["client_id"])
-                submit_order_to_google_form(
-                    city=client_info.get("city", ""),
-                    client_name=client_info.get("business_name", ""),
-                    contact_name=client_info.get("contact_name", ""),
-                    area="", lines=delta,
-                )
-            except Exception:
-                pass
         return jsonify({"ok": True, "order": order})
     except (ValueError, KeyError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Could not save: {e}"}), 400
@@ -664,19 +651,6 @@ def api_orders():
             consignee_name=body.get("consignee_name"),
             client_request_id=body.get("client_request_id"),
         )
-        if not order.get("duplicate"):   # a retry must not push a second Google Form row
-            try:
-                from google_form_sync import submit_order_to_google_form
-                client_info = get_client_for_form(body["client_id"])
-                submit_order_to_google_form(
-                    city=client_info.get("city", ""),
-                    client_name=client_info.get("business_name", ""),
-                    contact_name=client_info.get("contact_name", ""),
-                    area="",
-                    lines=order.get("lines", []),
-                )
-            except Exception:
-                pass
         return jsonify({"ok": True, "order": order})
     except (ValueError, KeyError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Invalid order: {e}"}), 400
@@ -697,19 +671,6 @@ def api_sample_orders():
             notes=body.get("notes"),
             discount_pct=discount_pct,
         )
-        try:
-            from google_form_sync import submit_order_to_google_form
-            client_info = get_client_for_form(body["client_id"])
-            submit_order_to_google_form(
-                city=client_info.get("city", ""),
-                client_name=client_info.get("business_name", ""),
-                contact_name=client_info.get("contact_name", ""),
-                area="",
-                lines=order.get("lines", []),
-                is_new_client=True,
-            )
-        except Exception:
-            pass
         return jsonify({"ok": True, "order": order})
     except (ValueError, KeyError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Invalid order: {e}"}), 400

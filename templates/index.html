@@ -1902,7 +1902,6 @@ function renderDoneOrders(orders, title) {
       ${discLine}
       <ul class="done-lines">${linesList}</ul>
       <div class="done-total">Total: <strong>${total}</strong></div>
-      ${order.sheet_reduced ? `<div class="opt-muted" style="margin-top:8px">Some items were reduced or removed. The B2B Google Form sheet can't be corrected automatically, so tell production.</div>` : ""}
       </div>`;
   }).join("");
   document.getElementById("doneBox").innerHTML = `
