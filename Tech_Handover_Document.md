@@ -70,7 +70,6 @@ Icestasy-order-desk/
 ├── invoicing.py            # PDF invoice generation (~360 lines)
 ├── reports.py              # Excel workbook generation (~627 lines)
 ├── sku_data.py             # SKU catalog & fallback data (~260 lines)
-├── google_form_sync.py     # Push orders to Google Forms (~115 lines)
 ├── requirements.txt        # Python dependencies
 ├── vercel.json             # Vercel routing config
 ├── templates/
@@ -377,7 +376,6 @@ All API routes live in `app.py` and use the Supabase service role key (admin cli
 4. **Pricing:** Prices loaded from `sku_prices` with region fallback chain: specific region → "default" → "roi" → MOCK_PRICES
 5. User confirms/edits items, selects client and addresses
 6. **Submission:** `create_order()` — atomic creation with rollback on failure
-7. **Post-creation:** Order pushed to Google Form via `google_form_sync`
 
 ### Order Number Format
 
@@ -460,17 +458,6 @@ When a new price is set via `set_sku_price()`, the previous price row's `effecti
 `sku_data.py` tries to load live SKU data from Supabase at import time. If Supabase is unavailable, it falls back to hardcoded `MOCK_SKUS` (~80 SKUs). This ensures the app can start even if the database is temporarily down.
 
 ## 10. Integrations
-
-### Google Forms (Outbound)
-
-File: `google_form_sync.py`
-
-After every order is created in the web app, each order line is pushed as a separate Google Form response:
-
-- **Mumbai form:** For orders in Mumbai, Vasai-Virar, Thane, Navi Mumbai
-- **Pune form:** For all other cities
-
-This mirrors the data into the master Google Sheets that the operations team uses for production planning.
 
 ### Google Forms (Inbound — gform_import)
 
@@ -581,10 +568,6 @@ Server runs on UTC. All date logic uses `_today_ist()` to convert to IST. Be car
 
 The 300-second cache means a deactivated user could still make requests for up to 5 minutes.
 
-### Google Form Sync
-
-Fire-and-forget. If the form submission fails, the order is already created. No retry mechanism.
-
 ### Historical Orders in Old Format
 
 ~1,117 Tally-imported orders retain old-format numbers (e.g. `MU1/26-27/123`) for accounting audit trail. The trigger only converts on new inserts.
@@ -615,7 +598,6 @@ Not applicable to this codebase (Python/Flask), but the Google Apps Scripts that
 | PDF invoices | `invoicing.py` |
 | Excel exports | `reports.py` |
 | SKU catalog + aliases | `sku_data.py` |
-| Google Form push | `google_form_sync.py` |
 | Tally sheet sync | `scripts/sync_orders.gs` |
 | Main sheet sync | `scripts/google-sheets-sync/SheetSync.gs` |
 | Dashboard UI | `templates/dashboard.html` |

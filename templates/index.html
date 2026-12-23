@@ -429,6 +429,16 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
       </div>
     </section>
 
+    <!-- STEP 3b: Orders already placed today for this client -->
+    <section class="step hidden" id="step-today">
+      <div class="step-label">Already ordered today</div>
+      <div class="opt-muted" id="todayIntro" style="margin-bottom:10px"></div>
+      <div id="todayBox"></div>
+      <div class="sticky-actions">
+        <button class="btn-outline" onclick="placeSeparateOrder()">Place a separate order</button>
+      </div>
+    </section>
+
     <!-- STEP 5: Confirm -->
     <section class="step hidden" id="step-confirm">
       <div class="step-label">Order Summary</div>
@@ -496,6 +506,8 @@ let state = {
   collateral: [],    // [{type, quantity, notes}]
   collateralOnly: false,
   consignee: null,   // different consignee client, or null if same as billing
+  editOrder: null,   // {id, order_no, updated_at} when adding to an order already placed today
+  seenToday: [],     // ids of today's orders this person has already been shown
 };
 let flavourOptionsCache = null;  // lazy-loaded full active-SKU list, for manual not_found fallback
 let flavourOptionsCacheRegion = null;  // which price_region the cache was loaded for
@@ -508,8 +520,8 @@ const hide = id => document.getElementById(id).classList.add("hidden");
 
 function resetAll() {
   state = {items: [], payment: null, client: null, address_id: null, address_label: null,
-           address_state: null, collateral: [], collateralOnly: false, consignee: null};
-  ["step-paste","step-cart","step-collateral","step-confirm","step-done"]
+           address_state: null, collateral: [], collateralOnly: false, consignee: null, editOrder: null, seenToday: []};
+  ["step-today","step-paste","step-cart","step-collateral","step-confirm","step-done"]
     .forEach(hide);
   document.getElementById("orderText").value = "";
   document.getElementById("clientPickerWrap").style.display = "";
@@ -1126,6 +1138,7 @@ async function selectClient(client) {
   if (_returningToConfirmFromClient) {
     _returningToConfirmFromClient = false;
     hide("step-client");
+    if (await showTodayOffer()) { saveOrderDraft(); return; }
     repriceCartItems(region);
     await autoSelectAddressAndConfirm();
     return;
@@ -1140,9 +1153,97 @@ async function selectClient(client) {
   proceedFromClientStep(region);
 }
 
-function proceedFromClientStep(region) {
+// ── Same restaurant, same day: edit the order that is already there ─────────────
+async function fetchTodaysOrders(clientId) {
+  try {
+    const res = await fetch(`/api/clients/${Number(clientId)}/todays-orders`).then(r => r.json());
+    return res.ok ? (res.orders || []) : [];
+  } catch (e) { return []; }   // never block ordering because this check failed
+}
+
+function renderTodayOrders(orders, late) {
+  const name = escapeHtml(state.client.business_name);
+  document.getElementById("todayIntro").innerHTML = late
+    ? `Someone just placed an order for ${name} while you were filling this in. Edit it to add your items, so the restaurant gets one delivery.`
+    : orders.length === 1
+    ? `${name} already has an order today. Edit it so the restaurant gets one delivery and one invoice.`
+    : `${name} already has ${orders.length} orders today. Edit one of them, or place a separate order.`;
+  document.getElementById("todayBox").innerHTML = orders.map(o => {
+    const lines = (o.lines || []).map(l =>
+      `<li>${l.quantity} × ${escapeHtml(l.flavour_name)} ${escapeHtml(l.format_name)}</li>`).join("");
+    const when = new Date(o.created_at).toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"});
+    return `<div class="summary-box" style="padding:14px;margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+        <strong>${escapeHtml(o.order_no)}</strong><strong>${fmt(o.total_amount)}</strong></div>
+      <div class="opt-muted">Placed by ${escapeHtml(o.placed_by)} at ${escapeHtml(when)}</div>
+      <ul class="done-lines" style="margin:8px 0">${lines}</ul>
+      <button class="btn-primary" onclick="startEditToday(${Number(o.id)})">Edit this order</button>
+    </div>`;
+  }).join("");
+}
+
+// Returns true when the "already ordered today" step was shown.
+async function showTodayOffer(late) {
+  if (isSampleOrder || !state.client) return false;
+  const orders = await fetchTodaysOrders(state.client.id);
+  if (!orders.length) return false;
+  state.seenToday = orders.map(o => o.id);
+  renderTodayOrders(orders, late);
+  show("step-today");
+  renderOrderSummary();
+  return true;
+}
+
+async function startEditToday(orderId) {
+  let res;
+  try {
+    res = await fetch(`/api/orders/${Number(orderId)}/same-day`).then(r => r.json());
+  } catch (e) { res = {ok: false, error: "Connection lost. Try again."}; }
+  if (!res.ok) { alert(res.error || "Could not open this order"); return; }
+  const options = await loadFlavourOptions((state.client && state.client.price_region) || "default");
+  const missing = res.order.lines.filter(l => !options.some(s => String(s.id) === String(l.sku_id)));
+  if (missing.length) {
+    alert("This order has items that are no longer in the active catalogue. Ask an Admin to edit it.");
+    return;
+  }
+  state.editOrder = {id: res.order.id, order_no: res.order.order_no, updated_at: res.order.updated_at};
+  formItemRows = res.order.lines.map(l => ({skuId: String(l.sku_id), qty: l.quantity}));
+  // Items already typed for a new order are added on top of the existing order, not lost.
+  state.items.filter(i => !i.not_found && i.resolved_sku).forEach(i => {
+    const row = formItemRows.find(r => r.skuId === String(i.resolved_sku.id));
+    if (row) row.qty += i.qty; else formItemRows.push({skuId: String(i.resolved_sku.id), qty: i.qty});
+  });
+  const formats = new Set(formItemRows.map(r => (options.find(s => String(s.id) === r.skuId) || {}).pack_format_id));
+  selectedPackFormat = formats.size === 1 ? [...formats][0] : null;
+  state.items = [];
+  hide("step-today");
+  show("step-paste");
+  await switchOrderMode("form");
+  renderOrderSummary();
+  saveOrderDraft();
+}
+
+function placeSeparateOrder() {
+  state.editOrder = null;
+  hide("step-today");
+  if (state.items.some(i => !i.not_found && i.resolved_sku)) { showConfirm(); return; }   // late warning: carry on
+  show("step-paste");
+  renderFormatButtons();
+  renderFormItemRows();
+  renderOrderSummary();
+  saveOrderDraft();
+}
+
+function backFromToday() {
+  hide("step-today");
+  changeClient();
+  _returningToConfirmFromClient = false;
+}
+
+async function proceedFromClientStep(region) {
   if (!region) region = (state.client && state.client.price_region) || "default";
   hide("step-client");
+  if (!state.editOrder && await showTodayOffer()) { saveOrderDraft(); return; }
   show("step-paste");
   renderFormatButtons();
   renderFormItemRows();
@@ -1187,6 +1288,8 @@ const INDIA_STATES = ["Maharashtra","Gujarat","Karnataka","Delhi","Tamil Nadu","
 function changeClient() {
   _returningToConfirmFromClient = true;
   state.client = null;
+  state.editOrder = null;
+  state.seenToday = [];
   state.address_id = null;
   state.address_label = null;
   state.address_state = "";
@@ -1445,7 +1548,11 @@ async function showConfirm() {
     }
   }
 
+  const editBanner = state.editOrder
+    ? `<div class="pending-order-row" style="flex-direction:column;align-items:flex-start;gap:2px"><strong>Editing ${escapeHtml(state.editOrder.order_no)}</strong>
+        <span>Your changes replace the items on this order. No new order is created.</span></div>` : "";
   document.getElementById("summaryBox").innerHTML = `
+    ${editBanner}
     <div class="summary-row"><span>Billing Client</span><strong>${escapeHtml(state.client?.business_name) || "—"} <button class="pill-change" onclick="changeClient()">change</button></strong></div>
     ${state.consignee && state.consignee.id !== state.client?.id ? `<div class="summary-row"><span>Consignee</span><strong>${escapeHtml(state.consignee.business_name)}</strong></div>` : ""}
     ${IS_ADMIN && state.address_label ? `<div class="summary-row"><span>Address</span><strong>${escapeHtml(state.address_label)}</strong></div>` : ""}
@@ -1460,6 +1567,7 @@ async function showConfirm() {
     ${resolved.length ? `<div class="summary-total" style="font-size:18px;border-top:2px solid var(--slate-200);padding-top:8px;margin-top:4px">Grand Total <strong id="grandTotalAmt">${fmt(grandTotal)}</strong></div>` : ""}`;
 
   document.getElementById("orderComment").value = "";
+  document.querySelector("#step-confirm .btn-green").innerHTML = placeBtnHtml();
   _recalcGrandTotal(state._subtotal);
 
   show("step-confirm");
@@ -1515,6 +1623,10 @@ function _recalcGrandTotal(afterDiscount) {
 // ── STEP 6: Place ────────────────────────────────────────────────────────────
 async function placeOrder() {
   await submitNewOrder();
+}
+
+function placeBtnHtml() {
+  return `${icon("check")} ${state.editOrder ? "Save changes" : "Confirm &amp; Place Order"}`;
 }
 
 
@@ -1649,6 +1761,19 @@ async function submitOrderWithOptions(options) {
   const sourceItems = options.sourceItems || state.items;
   const lines = buildOrderLines(sourceItems);
 
+  if (state.editOrder) return saveEditedOrder(btn, lines, comment);
+
+  // Someone else may have placed an order for this client since this person picked it.
+  if (!isSampleOrder && state.client && !options.skipTodayCheck) {
+    const todays = await fetchTodaysOrders(state.client.id);
+    if (todays.some(o => !state.seenToday.includes(o.id))) {
+      btn.disabled = false; btn.innerHTML = placeBtnHtml();
+      hide("step-confirm");
+      await showTodayOffer(true);
+      return {ok: false};
+    }
+  }
+
   if ((options.stockMode || "check") === "check" && lines.length) {
     btn.textContent = "Checking stock…";
     const stock = await checkStock(lines);
@@ -1702,12 +1827,43 @@ async function submitOrderWithOptions(options) {
   }
   if (attemptKey && res.ok) forgetRequestId(attemptKey);
 
-  btn.disabled = false; btn.innerHTML = `${icon("check")} Confirm &amp; Place Order`;
+  btn.disabled = false; btn.innerHTML = placeBtnHtml();
 
   if (res.ok && !options.suppressDone) {
     renderDoneOrders([res.order], "Order Confirmed");
   } else if (!res.ok) {
     alert("Order failed: " + (res.error || "Unknown error"));
+  }
+  return res;
+}
+
+async function saveEditedOrder(btn, lines, comment) {
+  btn.textContent = "Saving…";
+  let res;
+  try {
+    const resp = await fetch(`/api/orders/${Number(state.editOrder.id)}/same-day`, {
+      method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        lines: lines.map(l => ({sku_id: l.sku_id, quantity: l.quantity})),
+        notes: comment || null, expected_updated_at: state.editOrder.updated_at,
+      }),
+    });
+    res = await resp.json();
+  } catch (err) {
+    res = {ok: false, error: "Connection lost. Open the order again to see whether your changes were saved."};
+  }
+  btn.disabled = false; btn.innerHTML = placeBtnHtml();
+  if (res.ok) {
+    res.order.edited = true;
+    renderDoneOrders([res.order], "Order Updated");
+  } else {
+    alert("Order not saved: " + (res.error || "Unknown error"));
+    if ((res.error || "").includes("changed by someone else")) {
+      // Show the latest version instead of leaving the editor on a stale copy.
+      state.editOrder = null;
+      hide("step-confirm");
+      if (!await showTodayOffer()) { show("step-paste"); }
+    }
   }
   return res;
 }
@@ -1740,7 +1896,7 @@ function renderDoneOrders(orders, title) {
     return `
       <div class="done-order-card">
       ${UI.checkSvg()}
-      <div class="done-title">Order Confirmed</div>
+      <div class="done-title">${order.edited ? "Order Updated" : "Order Confirmed"}</div>
       <a class="done-no" href="/orders?order=${Number(order.id)}${order.order_type === "sample" ? "&sample=1" : ""}" style="text-decoration:none">${escapeHtml(order.order_no)}</a>
       <div class="done-meta">${escapeHtml(state.client.business_name)}</div>
       ${discLine}
@@ -1762,7 +1918,7 @@ const DRAFT_KEY = "icestasy_order_draft";
 
 function getVisibleStep() {
   const steps = ["step-done","step-confirm",
-                 "step-collateral","step-cart","step-paste","step-client"];
+                 "step-collateral","step-cart","step-paste","step-today","step-client"];
   for (const id of steps) {
     const el = document.getElementById(id);
     if (el && !el.classList.contains("hidden")) return id;
@@ -1785,6 +1941,7 @@ function saveOrderDraft() {
         address_state: state.address_state,
         collateral: state.collateral,
         collateralOnly: state.collateralOnly,
+        editOrder: state.editOrder,
       },
       formItemRows: formItemRows,
       packFormat: selectedPackFormat,
@@ -1821,6 +1978,7 @@ async function restoreOrderDraft() {
     state.address_state = draft.state.address_state;
     state.collateral = draft.state.collateral || [];
     state.collateralOnly = draft.state.collateralOnly || false;
+    state.editOrder = draft.state.editOrder || null;
     formItemRows = (draft.formItemRows || []).filter(r => r.skuId);
     if (draft.packFormat) selectedPackFormat = draft.packFormat;
 
@@ -1840,7 +1998,10 @@ async function restoreOrderDraft() {
     if (target === "step-payment" || target === "step-address") target = "step-confirm";
     show(target);
 
-    if (target === "step-paste") {
+    if (target === "step-today") {
+      hide("step-today");
+      if (!await showTodayOffer()) { show("step-paste"); await switchOrderMode("form"); }
+    } else if (target === "step-paste") {
       await switchOrderMode("form");
     } else if (target === "step-cart") {
       renderCart();
@@ -1899,6 +2060,7 @@ function updateBackBar(step) {
   const bar = document.getElementById("backBar");
   const targets = {
     "step-paste": ["goBackToClient()", "Back to Client"],
+    "step-today": ["backFromToday()", "Back to Client"],
     "step-confirm": ["changeItems()", "Back to items"],
   };
   const t = targets[step];

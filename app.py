@@ -27,14 +27,14 @@ from order_engine import (
     get_order_lines, mark_order_completed, flavour_sales_summary,
     fetch_report_order_lines, fetch_report_order_shipping, fetch_payment_summaries,
     get_sku_price, price_region_for_city,
-    check_pending_orders, cancel_order, should_auto_hold, put_on_hold, release_hold,
+    check_pending_orders, todays_orders_for_client, get_todays_order_for_edit, edit_todays_order, cancel_order, should_auto_hold, put_on_hold, release_hold,
     get_order_detail, update_order,
     check_stock_for_order, mis_daily_sales, mis_weekly_sales, mis_monthly_sales,
     STOCK_REQUEST_CITIES, create_stock_request, list_stock_requests,
     approve_stock_request, reject_stock_request, city_stock_summary,
     list_tally_sales,
     create_sample_order, list_sample_orders, get_sample_order_lines,
-    fetch_sample_report_order_lines, get_client_for_form,
+    fetch_sample_report_order_lines,
 )
 # invoicing/reports pull in reportlab, Pillow and openpyxl — heavy C-extension
 # imports that only the invoice-download and Excel-export routes need. Kept as
@@ -530,6 +530,48 @@ def api_pending_orders(client_id):
         return jsonify({"orders": [], "error": str(e)}), 200
 
 
+@app.route("/api/clients/<int:client_id>/todays-orders")
+def api_todays_orders(client_id):
+    """Orders already placed today for this client, so a second person edits one of them
+    instead of placing a duplicate."""
+    try:
+        return jsonify({"ok": True, "orders": todays_orders_for_client(client_id, session.get("role"))})
+    except Exception as e:
+        return jsonify({"ok": False, "orders": [], "error": str(e)}), 500
+
+
+@app.route("/api/orders/<int:order_id>/same-day")
+def api_same_day_order(order_id):
+    try:
+        return jsonify({"ok": True, "order": get_todays_order_for_edit(order_id, session.get("role"))})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/orders/<int:order_id>/same-day", methods=["PUT"])
+def api_same_day_edit(order_id):
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("lines"), list):
+        return jsonify({"ok": False, "error": "Invalid order: lines are required"}), 400
+    try:
+        # Only the SKU and quantity are taken from the caller; prices come from the price list
+        # and discounts are never accepted on this route.
+        lines = [{"sku_id": l["sku_id"], "quantity": l["quantity"], "unit_price": 0.0, "line_discount": 0.0}
+                 for l in body["lines"]]
+        order = edit_todays_order(
+            order_id, lines, user_id=session["user_id"], user_name=session.get("full_name"),
+            role=session.get("role"), comment=body.get("notes"),
+            expected_updated_at=body.get("expected_updated_at"),
+        )
+        return jsonify({"ok": True, "order": order})
+    except (ValueError, KeyError, TypeError) as e:
+        return jsonify({"ok": False, "error": f"Could not save: {e}"}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route("/api/orders/<int:order_id>/cancel", methods=["POST"])
 def api_cancel_order(order_id):
     try:
@@ -609,19 +651,6 @@ def api_orders():
             consignee_name=body.get("consignee_name"),
             client_request_id=body.get("client_request_id"),
         )
-        if not order.get("duplicate"):   # a retry must not push a second Google Form row
-            try:
-                from google_form_sync import submit_order_to_google_form
-                client_info = get_client_for_form(body["client_id"])
-                submit_order_to_google_form(
-                    city=client_info.get("city", ""),
-                    client_name=client_info.get("business_name", ""),
-                    contact_name=client_info.get("contact_name", ""),
-                    area="",
-                    lines=order.get("lines", []),
-                )
-            except Exception:
-                pass
         return jsonify({"ok": True, "order": order})
     except (ValueError, KeyError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Invalid order: {e}"}), 400
@@ -642,19 +671,6 @@ def api_sample_orders():
             notes=body.get("notes"),
             discount_pct=discount_pct,
         )
-        try:
-            from google_form_sync import submit_order_to_google_form
-            client_info = get_client_for_form(body["client_id"])
-            submit_order_to_google_form(
-                city=client_info.get("city", ""),
-                client_name=client_info.get("business_name", ""),
-                contact_name=client_info.get("contact_name", ""),
-                area="",
-                lines=order.get("lines", []),
-                is_new_client=True,
-            )
-        except Exception:
-            pass
         return jsonify({"ok": True, "order": order})
     except (ValueError, KeyError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Invalid order: {e}"}), 400

@@ -10,7 +10,7 @@ import threading
 import time
 from postgrest.exceptions import APIError
 from order_status import (APPROVED, BILLABLE, CANCELLED, CANCELLED_LIKE, COMPLETION_BLOCKED,
-                          DELIVERED, FINAL_FOR_APPROVAL, PENDING, statuses_for)
+                          DELIVERED, DRAFT, FINAL_FOR_APPROVAL, HOLD, PENDING, statuses_for)
 from sku_data import MOCK_PRICES, ACTIVE_SKUS
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
@@ -768,21 +768,6 @@ def get_sample_order_lines(order_id: int) -> list:
     return out
 
 
-def get_client_for_form(client_id: int) -> dict:
-    sb = _sb()
-    row = (sb.schema("sales").from_("clients")
-           .select("business_name, primary_contact_name, city")
-           .eq("id", client_id).limit(1).execute())
-    if not row.data:
-        return {}
-    r = row.data[0]
-    return {
-        "business_name": r.get("business_name") or "",
-        "contact_name": r.get("primary_contact_name") or "",
-        "city": r.get("city") or "",
-    }
-
-
 def add_order_collateral(sb, order_id: int, collateral: list) -> list:
     rows = [{
         "order_id": order_id,
@@ -824,6 +809,119 @@ def check_pending_orders(client_id: int) -> list:
         .execute()
     )
     return pending.data
+
+
+def _ist_day_bounds_utc(day: date | None = None) -> tuple[str, str]:
+    """[start, end) of an Indian calendar day as UTC timestamps, for created_at filters."""
+    day = day or _today_ist()
+    start = datetime(day.year, day.month, day.day, tzinfo=_IST)
+    return start.astimezone(timezone.utc).isoformat(), (start + timedelta(days=1)).astimezone(timezone.utc).isoformat()
+
+
+def _same_day_editable(sb, order: dict) -> str | None:
+    """Why `order` can't be edited by a colleague today (None when it can)."""
+    if order.get("order_type") not in (None, "commercial"):
+        return "Only commercial orders can be edited here"
+    if _ist_date_str(order.get("created_at")) != _today_ist().isoformat():
+        return "Only orders placed today can be edited. Place a new order instead."
+    if order.get("status") not in statuses_for(DRAFT, HOLD, APPROVED):
+        return f"This order is already {order.get('status')} and can't be edited"
+    paid = (sb.schema("sales").from_("payments").select("id")
+            .eq("order_id", order["id"]).eq("status", "received").limit(1).execute().data)
+    if paid:
+        return "This order has a payment recorded and can't be edited"
+    return None
+
+
+def todays_orders_for_client(client_id: int, role: str | None = None) -> list:
+    """Orders already placed today (Indian day) for this client that a colleague may still
+    edit instead of placing a second order. Region heads only see their own region's."""
+    sb = _sb()
+    start, end = _ist_day_bounds_utc()
+    rows = (sb.schema("sales").from_("orders")
+            .select("id, order_no, client_id, status, order_type, total_amount, created_at, "
+                    "shipping_address_id, consignee_name, salesperson_id, created_by_user_id, updated_at")
+            .eq("client_id", client_id).gte("created_at", start).lt("created_at", end)
+            .order("created_at", desc=False).execute().data or [])
+    out = []
+    for o in rows:
+        if _same_day_editable(sb, o):
+            continue
+        if role in REGION_HEAD_ROLES and _order_region_role(sb, o) != role:
+            continue
+        out.append(o)
+    if not out:
+        return []
+    ids = [o["id"] for o in out]
+    line_rows = (sb.schema("sales").from_("order_lines")
+                 .select("order_id, quantity, skus(flavours(name), pack_formats(name))")
+                 .in_("order_id", ids).eq("status", "active").execute().data or [])
+    lines_by_order: dict = {}
+    for l in line_rows:
+        sku = l.get("skus") or {}
+        lines_by_order.setdefault(l["order_id"], []).append({
+            "flavour_name": (sku.get("flavours") or {}).get("name", "—"),
+            "format_name": (sku.get("pack_formats") or {}).get("name", "—"),
+            "quantity": float(l["quantity"]),
+        })
+    user_ids = sorted({o.get("created_by_user_id") or o.get("salesperson_id") for o in out} - {None})
+    names = {}
+    if user_ids:
+        names = {u["id"]: u.get("full_name") for u in
+                 (sb.schema("sales").from_("users").select("id, full_name").in_("id", user_ids).execute().data or [])}
+    return [{
+        "id": o["id"], "order_no": o["order_no"], "status": o["status"],
+        "total_amount": float(o.get("total_amount") or 0), "created_at": o["created_at"],
+        "updated_at": o.get("updated_at"),
+        "placed_by": names.get(o.get("created_by_user_id") or o.get("salesperson_id")) or "a colleague",
+        "lines": lines_by_order.get(o["id"], []),
+    } for o in out]
+
+
+def get_todays_order_for_edit(order_id: int, role: str | None = None) -> dict:
+    """One of today's orders with the lines needed to load it into the order form."""
+    sb = _sb()
+    order = (sb.schema("sales").from_("orders").select("*").eq("id", order_id).limit(1).execute().data)
+    if not order:
+        raise ValueError("Order not found")
+    o = order[0]
+    why = _same_day_editable(sb, o)
+    if why:
+        raise ValueError(why)
+    _require_order_in_region(sb, o, role, "edit this order")
+    detail = get_order_detail(order_id)
+    return {"id": o["id"], "order_no": o["order_no"], "client_id": o["client_id"],
+            "updated_at": o.get("updated_at"),
+            "lines": [{"sku_id": l["sku_id"], "quantity": l["quantity"]} for l in detail["lines"]]}
+
+
+def edit_todays_order(order_id: int, lines: list, user_id: int, user_name: str | None = None,
+                      role: str | None = None, comment: str | None = None,
+                      expected_updated_at: str | None = None) -> dict:
+    """Replace the lines of an order placed earlier today, so a second person who orders for the
+    same restaurant edits that order instead of creating another one. `expected_updated_at` is the
+    value the editor loaded: if someone saved in between, nothing is overwritten."""
+    sb = _sb()
+    order = (sb.schema("sales").from_("orders").select("*").eq("id", order_id).limit(1).execute().data)
+    if not order:
+        raise ValueError("Order not found")
+    o = order[0]
+    why = _same_day_editable(sb, o)
+    if why:
+        raise ValueError(why)
+    _require_order_in_region(sb, o, role, "edit this order")
+    if expected_updated_at is not None and str(o.get("updated_at") or "") != str(expected_updated_at):
+        raise ValueError("This order was changed by someone else while you were editing. "
+                         "Open it again to see the latest version.")
+    update_order(order_id, lines, user_id, discount_pct=0.0)
+    stamp = datetime.now(_IST).strftime("%d %b %H:%M")
+    entry = f"Edited by {user_name or 'a colleague'} on {stamp}" + (f": {comment.strip()}" if comment and comment.strip() else "")
+    notes = ((o.get("notes") or "").rstrip() + "\n" + entry).strip()
+    sb.schema("sales").from_("orders").update({"notes": notes}).eq("id", order_id).execute()
+    fresh = (sb.schema("sales").from_("orders").select("*").eq("id", order_id).limit(1).execute().data)[0]
+    result = _existing_order_result(sb, fresh)
+    result.pop("duplicate", None)
+    return result
 
 
 def cancel_order(order_id: int, user_id: int | None = None, role: str | None = None) -> dict:
@@ -1193,6 +1291,10 @@ def update_order(order_id: int, lines: list, user_id: int,
         line_totals[-1] = round(line_totals[-1] + residue, 2)
         line_discs[-1] = round(line_discs[-1] - residue, 2)
 
+    # No multi-statement transaction over PostgREST: keep the old lines so a failed insert
+    # puts them back instead of leaving the order empty.
+    old_lines = (sb.schema("sales").from_("order_lines").select("*")
+                 .eq("order_id", order_id).execute().data or [])
     sb.schema("sales").from_("order_lines").delete().eq("order_id", order_id).execute()
 
     line_rows = [{
@@ -1201,13 +1303,22 @@ def update_order(order_id: int, lines: list, user_id: int,
         "line_discount_amount": str(line_discs[i]),
         "line_total": str(line_totals[i]), "status": "active",
     } for i, l in enumerate(lines)]
-    sb.schema("sales").from_("order_lines").insert(line_rows).execute()
+    try:
+        sb.schema("sales").from_("order_lines").insert(line_rows).execute()
+    except Exception:
+        if old_lines:
+            try:
+                sb.schema("sales").from_("order_lines").insert(old_lines).execute()
+            except Exception:
+                pass
+        raise
 
     update_row = {
         "subtotal_amount": str(subtotal),
         "discount_amount": str(discount),
         "tax_amount": "0.00",
         "total_amount": str(total),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     if payment_mode is not None:
         update_row["payment_mode"] = payment_mode
