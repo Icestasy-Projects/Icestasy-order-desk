@@ -13,6 +13,7 @@ except ImportError:
     pass
 
 from parser import parse_order_text
+from audit import log_audit, client_ip
 from order_engine import (
     search_clients, get_client_addresses, addr_label, create_order, IGST_ENABLED,
     register_client, create_address, get_staff_by_email,
@@ -216,7 +217,12 @@ def login():
         session["region"] = staff.get("region") or ""
         session["revalidated_at"] = time.time()
     except Exception:
+        # Record the attempt (never the password). The email shows who was targeted.
+        log_audit("login_failed", entity="login", detail={"email": email.lower()[:120]},
+                  ip=client_ip(request.headers, request.remote_addr))
         return redirect(url_for("login", error="Invalid email or password"))
+    log_audit("login", actor_auth_id=session.get("auth_user_id"), actor_role=session.get("role"),
+              entity="login", ip=client_ip(request.headers, request.remote_addr))
     return redirect(url_for("index"))
 
 
@@ -262,6 +268,23 @@ def add_no_cache_headers(response):
     return response
 
 
+@app.after_request
+def audit_state_changes(response):
+    """Record who called every state-changing route: method, path, status. Never the body."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.endpoint != "login" \
+            and not request.path.startswith("/static/"):
+        log_audit(
+            "api_request",
+            actor_auth_id=session.get("auth_user_id"),
+            actor_role=session.get("role"),
+            entity=request.path,
+            detail={"method": request.method, "status": response.status_code,
+                    "staff_id": session.get("user_id")},
+            ip=client_ip(request.headers, request.remote_addr),
+        )
+    return response
+
+
 @app.errorhandler(404)
 def page_not_found(e):
     return render_template("error.html", code=404, title="Page Not Found",
@@ -276,6 +299,9 @@ def internal_error(e):
 
 @app.route("/logout")
 def logout():
+    if session.get("auth_user_id"):
+        log_audit("logout", actor_auth_id=session.get("auth_user_id"), actor_role=session.get("role"),
+                  entity="login", ip=client_ip(request.headers, request.remote_addr))
     session.clear()
     return redirect(url_for("login"))
 

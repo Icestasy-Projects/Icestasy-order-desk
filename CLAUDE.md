@@ -9,6 +9,7 @@ Flask app on Vercel (deploys from `main`), Jinja templates, Supabase Postgres (s
 - UI work: change look and function only, never business logic.
 - The link between Order Desk and Ops is on hold by decision. The one database-level exception: `production.fg_dispatches.order_id` has a foreign key to `sales.orders(id)`, so a dispatch cannot point at an order that does not exist (and an order with dispatches cannot be deleted).
 - Old order data is test data.
+- Audit trail: `public.audit_log` is append-only (no update, delete or truncate; no access for anon or logged-in users, only the service key). Database triggers record changes to staff, roles, orders, payments, credit notes, clients, prices, scheme rates, company settings (key only, never the value), new users, password changes and logins. `audit.py` records every state-changing API call and failed logins from this app. Never log passwords, tokens, request bodies or setting values.
 - Never put personal or project details into requests to external services.
 - Commit messages and PR bodies carry no model identifiers.
 
