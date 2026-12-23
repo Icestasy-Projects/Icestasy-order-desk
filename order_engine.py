@@ -928,6 +928,7 @@ def edit_todays_order(order_id: int, lines: list, user_id: int, user_name: str |
     if expected_updated_at is not None and str(o.get("updated_at") or "") != str(expected_updated_at):
         raise ValueError("This order was changed by someone else while you were editing. "
                          "Open it again to see the latest version.")
+    before = {l["sku_id"]: l["quantity"] for l in get_order_detail(order_id)["lines"]}
     update_order(order_id, lines, user_id, discount_pct=0.0)
     stamp = datetime.now(_IST).strftime("%d %b %H:%M")
     entry = f"Edited by {user_name or 'a colleague'} on {stamp}" + (f": {comment.strip()}" if comment and comment.strip() else "")
@@ -936,6 +937,15 @@ def edit_todays_order(order_id: int, lines: list, user_id: int, user_name: str |
     fresh = (sb.schema("sales").from_("orders").select("*").eq("id", order_id).limit(1).execute().data)[0]
     result = _existing_order_result(sb, fresh)
     result.pop("duplicate", None)
+    # What the Google Form sheet still needs: a form can only add rows, so only added or
+    # increased quantities are pushed. A reduction or removal can't be taken back out of it.
+    after = get_order_detail(order_id)["lines"]
+    new_qty = {l["sku_id"]: l["quantity"] for l in after}
+    result["sheet_delta"] = [
+        {"flavour_name": l["flavour_name"], "format_name": l["pack_format_name"],
+         "quantity": l["quantity"] - before.get(l["sku_id"], 0)}
+        for l in after if l["quantity"] > before.get(l["sku_id"], 0)]
+    result["sheet_reduced"] = any(new_qty.get(sid, 0) < q for sid, q in before.items())
     return result
 
 

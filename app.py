@@ -565,6 +565,19 @@ def api_same_day_edit(order_id):
             role=session.get("role"), comment=body.get("notes"),
             expected_updated_at=body.get("expected_updated_at"),
         )
+        delta = order.pop("sheet_delta", [])
+        if delta:   # keep the B2B Google Form sheet in step with what was added
+            try:
+                from google_form_sync import submit_order_to_google_form
+                client_info = get_client_for_form(order["client_id"])
+                submit_order_to_google_form(
+                    city=client_info.get("city", ""),
+                    client_name=client_info.get("business_name", ""),
+                    contact_name=client_info.get("contact_name", ""),
+                    area="", lines=delta,
+                )
+            except Exception:
+                pass
         return jsonify({"ok": True, "order": order})
     except (ValueError, KeyError, TypeError) as e:
         return jsonify({"ok": False, "error": f"Could not save: {e}"}), 400

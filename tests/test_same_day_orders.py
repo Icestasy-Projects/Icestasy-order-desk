@@ -77,6 +77,32 @@ def test_edit_replaces_lines_and_records_who_edited(sb, monkeypatch):
     assert notes.startswith("first note\n") and "Edited by Rahul" in notes and "added mango" in notes
 
 
+def _line(sku, qty):
+    return {"id": sku, "order_id": 1, "sku_id": sku, "quantity": str(qty), "unit_price": "10",
+            "line_discount_amount": "0", "line_total": "10", "status": "active"}
+
+
+def test_google_sheet_gets_only_what_was_added(sb, monkeypatch):
+    sb.tables["orders"] = [_order(1)]
+    sb.tables["order_lines"] = [_line(3, 2), _line(4, 5)]
+
+    def fake_update(oid, lines, uid, **kw):   # mango 2 -> 5, vanilla 5 -> 5, new sku 7 x 1
+        sb.tables["order_lines"] = [_line(3, 5), _line(4, 5), _line(7, 1)]
+    monkeypatch.setattr(order_engine, "update_order", fake_update)
+    out = order_engine.edit_todays_order(1, [{"sku_id": 3, "quantity": 5}], user_id=2)
+    assert sorted((d["quantity"]) for d in out["sheet_delta"]) == [1.0, 3.0]
+    assert out["sheet_reduced"] is False
+
+
+def test_reduction_or_removal_is_flagged_because_the_sheet_cannot_undo_it(sb, monkeypatch):
+    sb.tables["orders"] = [_order(1)]
+    sb.tables["order_lines"] = [_line(3, 2), _line(4, 5)]
+    monkeypatch.setattr(order_engine, "update_order",
+                        lambda *a, **k: sb.tables.__setitem__("order_lines", [_line(3, 2)]))
+    out = order_engine.edit_todays_order(1, [{"sku_id": 3, "quantity": 2}], user_id=2)
+    assert out["sheet_delta"] == [] and out["sheet_reduced"] is True
+
+
 def test_edit_is_refused_when_someone_saved_in_between(sb, monkeypatch):
     sb.tables["orders"] = [_order(1, updated_at="v2")]
     monkeypatch.setattr(order_engine, "update_order", lambda *a, **k: pytest.fail("must not save"))

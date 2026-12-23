@@ -507,6 +507,7 @@ let state = {
   collateralOnly: false,
   consignee: null,   // different consignee client, or null if same as billing
   editOrder: null,   // {id, order_no, updated_at} when adding to an order already placed today
+  seenToday: [],     // ids of today's orders this person has already been shown
 };
 let flavourOptionsCache = null;  // lazy-loaded full active-SKU list, for manual not_found fallback
 let flavourOptionsCacheRegion = null;  // which price_region the cache was loaded for
@@ -519,7 +520,7 @@ const hide = id => document.getElementById(id).classList.add("hidden");
 
 function resetAll() {
   state = {items: [], payment: null, client: null, address_id: null, address_label: null,
-           address_state: null, collateral: [], collateralOnly: false, consignee: null, editOrder: null};
+           address_state: null, collateral: [], collateralOnly: false, consignee: null, editOrder: null, seenToday: []};
   ["step-today","step-paste","step-cart","step-collateral","step-confirm","step-done"]
     .forEach(hide);
   document.getElementById("orderText").value = "";
@@ -1137,6 +1138,7 @@ async function selectClient(client) {
   if (_returningToConfirmFromClient) {
     _returningToConfirmFromClient = false;
     hide("step-client");
+    if (await showTodayOffer()) { saveOrderDraft(); return; }
     repriceCartItems(region);
     await autoSelectAddressAndConfirm();
     return;
@@ -1159,9 +1161,11 @@ async function fetchTodaysOrders(clientId) {
   } catch (e) { return []; }   // never block ordering because this check failed
 }
 
-function renderTodayOrders(orders) {
+function renderTodayOrders(orders, late) {
   const name = escapeHtml(state.client.business_name);
-  document.getElementById("todayIntro").innerHTML = orders.length === 1
+  document.getElementById("todayIntro").innerHTML = late
+    ? `Someone just placed an order for ${name} while you were filling this in. Edit it to add your items, so the restaurant gets one delivery.`
+    : orders.length === 1
     ? `${name} already has an order today. Edit it so the restaurant gets one delivery and one invoice.`
     : `${name} already has ${orders.length} orders today. Edit one of them, or place a separate order.`;
   document.getElementById("todayBox").innerHTML = orders.map(o => {
@@ -1179,11 +1183,12 @@ function renderTodayOrders(orders) {
 }
 
 // Returns true when the "already ordered today" step was shown.
-async function showTodayOffer() {
+async function showTodayOffer(late) {
   if (isSampleOrder || !state.client) return false;
   const orders = await fetchTodaysOrders(state.client.id);
   if (!orders.length) return false;
-  renderTodayOrders(orders);
+  state.seenToday = orders.map(o => o.id);
+  renderTodayOrders(orders, late);
   show("step-today");
   renderOrderSummary();
   return true;
@@ -1203,6 +1208,11 @@ async function startEditToday(orderId) {
   }
   state.editOrder = {id: res.order.id, order_no: res.order.order_no, updated_at: res.order.updated_at};
   formItemRows = res.order.lines.map(l => ({skuId: String(l.sku_id), qty: l.quantity}));
+  // Items already typed for a new order are added on top of the existing order, not lost.
+  state.items.filter(i => !i.not_found && i.resolved_sku).forEach(i => {
+    const row = formItemRows.find(r => r.skuId === String(i.resolved_sku.id));
+    if (row) row.qty += i.qty; else formItemRows.push({skuId: String(i.resolved_sku.id), qty: i.qty});
+  });
   const formats = new Set(formItemRows.map(r => (options.find(s => String(s.id) === r.skuId) || {}).pack_format_id));
   selectedPackFormat = formats.size === 1 ? [...formats][0] : null;
   state.items = [];
@@ -1216,6 +1226,7 @@ async function startEditToday(orderId) {
 function placeSeparateOrder() {
   state.editOrder = null;
   hide("step-today");
+  if (state.items.some(i => !i.not_found && i.resolved_sku)) { showConfirm(); return; }   // late warning: carry on
   show("step-paste");
   renderFormatButtons();
   renderFormItemRows();
@@ -1278,6 +1289,7 @@ function changeClient() {
   _returningToConfirmFromClient = true;
   state.client = null;
   state.editOrder = null;
+  state.seenToday = [];
   state.address_id = null;
   state.address_label = null;
   state.address_state = "";
@@ -1751,6 +1763,17 @@ async function submitOrderWithOptions(options) {
 
   if (state.editOrder) return saveEditedOrder(btn, lines, comment);
 
+  // Someone else may have placed an order for this client since this person picked it.
+  if (!isSampleOrder && state.client && !options.skipTodayCheck) {
+    const todays = await fetchTodaysOrders(state.client.id);
+    if (todays.some(o => !state.seenToday.includes(o.id))) {
+      btn.disabled = false; btn.innerHTML = placeBtnHtml();
+      hide("step-confirm");
+      await showTodayOffer(true);
+      return {ok: false};
+    }
+  }
+
   if ((options.stockMode || "check") === "check" && lines.length) {
     btn.textContent = "Checking stock…";
     const stock = await checkStock(lines);
@@ -1879,6 +1902,7 @@ function renderDoneOrders(orders, title) {
       ${discLine}
       <ul class="done-lines">${linesList}</ul>
       <div class="done-total">Total: <strong>${total}</strong></div>
+      ${order.sheet_reduced ? `<div class="opt-muted" style="margin-top:8px">Some items were reduced or removed. The B2B Google Form sheet can't be corrected automatically, so tell production.</div>` : ""}
       </div>`;
   }).join("");
   document.getElementById("doneBox").innerHTML = `
