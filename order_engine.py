@@ -99,6 +99,11 @@ def _ist_day_start(value: str | None) -> str | None:
     return value
 
 
+# Business unit on a client: "<city> - <type>". Same rule as the database check constraint.
+BUSINESS_UNIT_CITIES = ["Mumbai", "Pune", "Bengaluru", "Delhi", "Hyderabad", "Rest of India"]
+BUSINESS_UNIT_TYPES = ["B2B", "B2C", "Agent", "Key Agent"]
+BUSINESS_UNIT_PATTERN = r"(Mumbai|Pune|Bengaluru|Delhi|Hyderabad|Rest of India) - (B2B|B2C|Agent|Key Agent)"
+
 REGION_HEAD_ROLES = {
     "mumbai_head": "Mumbai",
     "pune_head": "Pune",
@@ -1826,7 +1831,7 @@ def list_clients(role: str | None = None, region: str = "") -> list:
     clients = _fetch_all_pages(lambda start, end: (
         sb.schema("sales").from_("clients")
         .select("id, business_name, client_type, primary_contact_name, primary_contact_phone, "
-                "gstin, fssai_no, gst_status, city, special_price, addresses(id, address_type, line1, line2, city, locality, state, pincode, gstin, is_default)")
+                "gstin, fssai_no, gst_status, city, special_price, business_unit, business_unit_source, addresses(id, address_type, line1, line2, city, locality, state, pincode, gstin, is_default)")
         .eq("status", "active").order("business_name").order("id").range(start, end)
     ))
     # One grouped count in the database instead of downloading every order just to tally them.
@@ -2168,6 +2173,12 @@ def update_client(client_id: int, data: dict) -> dict:
         updates["city"] = (data.get("city") or "").strip() or None
     if "special_price" in data:
         updates["special_price"] = bool(data.get("special_price"))
+    if "business_unit" in data:
+        bu = (data.get("business_unit") or "").strip() or None
+        if bu is not None and not re.fullmatch(BUSINESS_UNIT_PATTERN, bu):
+            raise ValueError("Business unit must look like 'Mumbai - B2B' (city, then B2B, B2C, Agent or Key Agent)")
+        updates["business_unit"] = bu
+        updates["business_unit_source"] = "manual" if bu else None
     if not updates:
         raise ValueError("Nothing to update")
     res = sb.schema("sales").from_("clients").update(updates).eq("id", client_id).execute()
