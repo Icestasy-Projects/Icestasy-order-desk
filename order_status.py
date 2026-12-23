@@ -10,9 +10,12 @@ Payment is NOT an order status. Whether an order is unpaid / partly paid / paid 
 from the `payments` table (see order_engine payment summaries).
 
 Old rows and some external importers (Excel / Google Form / sheet syncs) wrote other values.
-They are not rewritten; LEGACY_TO_CANONICAL says what each one means, reads treat them as
-their canonical status via statuses_for(), and the database trigger
-sales.normalize_order_status() maps them on any new write and rejects unknown values.
+Existing rows were rewritten to canonical values on 2026-12-23 (see
+migrations/link_types_dispatch_fk_status_check.sql) and the table now has a check constraint
+that allows only the six canonical values. LEGACY_TO_CANONICAL still says what each old value
+means: reads use statuses_for() so nothing breaks, and the database trigger
+sales.normalize_order_status() maps old values from importers on any new write and rejects
+unknown ones.
 Keep LEGACY_TO_CANONICAL in sync with migrations/add_order_status_normalizer.sql.
 """
 
