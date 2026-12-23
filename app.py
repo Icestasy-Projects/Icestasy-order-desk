@@ -15,6 +15,7 @@ except ImportError:
 from parser import parse_order_text
 from audit import log_audit, client_ip
 from order_engine import (
+    _today_ist, BUSINESS_UNIT_CITIES, BUSINESS_UNIT_TYPES,
     search_clients, get_client_addresses, addr_label, create_order, IGST_ENABLED,
     register_client, create_address, get_staff_by_email,
     list_dashboard_orders, mark_payment_received, list_team, create_team_member,
@@ -344,6 +345,7 @@ def _render_dashboard(initial_page):
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
                             region_head_roles_json=json.dumps(REGION_HEAD_ROLES),
+                            business_units_json=json.dumps([f"{c} - {t}" for c in BUSINESS_UNIT_CITIES for t in BUSINESS_UNIT_TYPES]),
                             initial_page=initial_page)
 
 
@@ -878,6 +880,21 @@ def api_mis():
         return jsonify(data)
     except Exception as e:
         return jsonify({"bulks": {}, "squares": {}, "date": dt, "error": str(e)}), 200
+
+
+@app.route("/api/dashboard/mis-sales")
+@broad_view_required
+def api_mis_sales():
+    """Sales by business unit for the MIS tab. Region heads only get their own city's units."""
+    try:
+        day = date.fromisoformat(request.args["date"]) if request.args.get("date") else _today_ist()
+    except ValueError:
+        return jsonify({"ok": False, "error": "date must be YYYY-MM-DD"}), 400
+    try:
+        from mis_sales import sales_mis
+        return jsonify({"ok": True, **sales_mis(day, session.get("role"))})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route("/api/dashboard/flavour-sales")
