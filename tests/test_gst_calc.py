@@ -27,13 +27,21 @@ def test_grand_total_half_up_rupee():
     assert t["round_off"] == Dm("0.50")
 
 
-def test_bucket_tax_not_sum_of_line_rounding():
-    # Three lines of 10.30: per-line rounding gives 3*0.26 = 0.78 each side,
-    # bucket rounding gives 2.5% of 30.90 = 0.7725 -> 0.77.
+def test_tax_is_rounded_per_line_like_tally():
+    # Three lines of 10.30: each rounds to 0.26, so 0.78 each side (a single 30.90 total
+    # would give 0.77). Tally rounds per line, so the totals must too.
     t = compute_order_tax([L(10.30)] * 3, interstate=False)
-    assert t["cgst"] == Dm("0.77")
-    assert sum(x["cgst"] for x in t["lines"]) == t["cgst"]   # lines foot to bucket
-    assert sum(x["sgst"] for x in t["lines"]) == t["sgst"]
+    assert t["cgst"] == Dm("0.78") and t["sgst"] == Dm("0.78")
+    assert sum(x["cgst"] for x in t["lines"]) == t["cgst"]
+
+
+def test_matches_real_tally_invoice():
+    # Tally invoice HYD12/26-27/0409: 3 x 1399 and 1 x 2299 at 5%.
+    t = compute_order_tax([L(4197), L(2299)], interstate=False)
+    assert t["taxable"] == Dm("6496.00")
+    assert t["cgst"] == Dm("162.41") and t["sgst"] == Dm("162.41")
+    assert t["round_off"] == Dm("0.18")
+    assert t["grand_total"] == Dm("6821")
 
 
 def test_lines_always_foot_to_order_totals():

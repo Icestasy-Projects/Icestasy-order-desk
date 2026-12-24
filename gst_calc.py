@@ -3,8 +3,8 @@
 All money is Decimal and rounds half-up (the way Tally and GST invoices round),
 never Python's float round(), which rounds half to even and drifts by a paisa.
 
-Tax is computed once per rate bucket (sum of taxable values at that rate), then
-spread back onto the lines so the per-line columns foot exactly to the bucket.
+Tax is rounded per line (half-up) and the lines are added up, which is how Tally does it,
+so the order total here matches the Tally invoice.
 """
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -54,45 +54,25 @@ def compute_order_tax(lines: list, interstate: bool) -> dict:
             )
         items.append({"idx": idx, "rate": rate, "taxable": q2(D(ln.get("line_total")))})
 
-    buckets: dict = {}
-    for it in items:
-        buckets.setdefault(it["rate"], []).append(it)
-
+    # Tax is rounded on each line, then added up: this is how Tally computes it, so the
+    # voucher total here equals the Tally invoice to the rupee (checked on invoice HYD12/26-27/0409:
+    # 4,197 + 2,299 -> CGST 104.93 + 57.48 = 162.41, not 162.40 on the 6,496 total).
     out = [None] * len(items)
     tot_taxable = tot_cgst = tot_sgst = tot_igst = Decimal("0")
-
-    for rate, members in buckets.items():
-        bucket_taxable = sum((m["taxable"] for m in members), Decimal("0"))
+    for it in items:
+        rate, taxable = it["rate"], it["taxable"]
         if interstate:
-            bucket_igst = q2(bucket_taxable * rate / 100)
-            bucket_cgst = bucket_sgst = Decimal("0")
+            igst = q2(taxable * rate / 100)
+            cgst = sgst = Decimal("0")
         else:
             half = rate / 2
-            bucket_cgst = bucket_sgst = q2(bucket_taxable * half / 100)
-            bucket_igst = Decimal("0")
-
-        # Spread the bucket tax over its lines; the last line absorbs the residue.
-        left_cgst, left_sgst, left_igst = bucket_cgst, bucket_sgst, bucket_igst
-        for pos, m in enumerate(members):
-            last = pos == len(members) - 1
-            if interstate:
-                igst = left_igst if last else q2(m["taxable"] * rate / 100)
-                cgst = sgst = Decimal("0")
-                left_igst -= igst
-            else:
-                half = rate / 2
-                cgst = left_cgst if last else q2(m["taxable"] * half / 100)
-                sgst = left_sgst if last else q2(m["taxable"] * half / 100)
-                igst = Decimal("0")
-                left_cgst -= cgst
-                left_sgst -= sgst
-            out[m["idx"]] = {"taxable": m["taxable"], "rate": rate,
-                             "cgst": cgst, "sgst": sgst, "igst": igst}
-
-        tot_taxable += bucket_taxable
-        tot_cgst += bucket_cgst
-        tot_sgst += bucket_sgst
-        tot_igst += bucket_igst
+            cgst = sgst = q2(taxable * half / 100)
+            igst = Decimal("0")
+        out[it["idx"]] = {"taxable": taxable, "rate": rate, "cgst": cgst, "sgst": sgst, "igst": igst}
+        tot_taxable += taxable
+        tot_cgst += cgst
+        tot_sgst += sgst
+        tot_igst += igst
 
     raw_total = tot_taxable + tot_cgst + tot_sgst + tot_igst
     grand_total = q0(raw_total)
