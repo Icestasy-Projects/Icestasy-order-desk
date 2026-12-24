@@ -770,3 +770,38 @@ html:has(> body.login-body) { overflow-x: hidden; }
 #teamList .dash-group { margin-top: 6px; }
 #teamList .dash-group:first-child { margin-top: 0; }
 @media (max-width: 640px) { .page-actions { flex-wrap: wrap; } }
+
+/* Toolbar: search button on the left (opens to the right), filters on the right */
+.xsearch { margin-left: 0; margin-right: auto; order: -1; }
+.xs-box { left: 0; right: auto; }
+.page-toolbar > :not(.xsearch) { margin-left: auto; }
+.page-toolbar > .xsearch ~ :not(.xsearch) { margin-left: auto; }
+
+/* ── Collapsible side navigation ──────────────────────────────────────── */
+.nav-toggle { display: none; }
+@media (min-width: 960px) {
+  .app { transition: padding-left .28s var(--ease); }
+  .tab-bar { transition: width .28s var(--ease), padding .28s var(--ease); overflow: hidden; }
+  .nav-toggle {
+    display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 44px; margin-top: 10px; padding: 0 14px;
+    border: 0; border-radius: 14px; background: transparent; color: var(--side-ink); cursor: pointer;
+    font: 700 13.5px var(--font-ui); white-space: nowrap;
+  }
+  .nav-toggle:hover { background: rgba(255,255,255,.08); color: var(--side-ink-hi); }
+  .nav-toggle .icon { width: 19px; height: 19px; flex: 0 0 auto; transition: transform .28s var(--ease); }
+  html.nav-collapsed { --side-w: 84px; }
+  html.nav-collapsed .tab-bar { padding-left: 12px; padding-right: 12px; }
+  html.nav-collapsed .side-brand { padding-bottom: 18px; }
+  html.nav-collapsed .side-logo { padding: 6px; border-radius: 16px; }
+  html.nav-collapsed .side-brand small { display: none; }
+  html.nav-collapsed .tab-btn { font-size: 0; gap: 0; justify-content: center; padding-left: 0; padding-right: 0; }
+  html.nav-collapsed .tab-btn.active::before { left: -12px; }
+  html.nav-collapsed .nav-toggle { justify-content: center; padding: 0; font-size: 0; gap: 0; }
+  html.nav-collapsed .nav-toggle .icon { transform: rotate(180deg); }
+}
+@media (min-width: 960px) {
+  html.nav-collapsed .tab-btn, html.nav-collapsed .nav-toggle { width: 100%; box-sizing: border-box; }
+  html.nav-collapsed .tab-btn { min-height: 46px; }
+  html.nav-collapsed .tab-btn .icon { width: 20px; height: 20px; }
+}
+@media (min-width: 960px) { html.nav-collapsed .tab-bar-inner { width: 100%; box-sizing: border-box; } }
