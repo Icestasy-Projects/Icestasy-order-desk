@@ -14,6 +14,7 @@ except ImportError:
 
 from parser import parse_order_text
 from audit import log_audit, client_ip
+import payments_ledger
 from order_engine import (
     _today_ist, BUSINESS_UNIT_CITIES, BUSINESS_UNIT_TYPES,
     search_clients, get_client_addresses, addr_label, create_order, IGST_ENABLED,
@@ -487,6 +488,70 @@ def api_client_due_detail(client_id):
         return jsonify({"error": str(e)}), 404
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+# ── Client payments: receipts kept per client, dues worked out oldest invoice first ──
+@app.route("/api/payments/dues")
+@broad_view_required
+def api_payments_dues():
+    try:
+        return jsonify({"clients": payments_ledger.dues_summary(role=session.get("role"), region=session.get("region", ""))})
+    except Exception as e:
+        return jsonify({"clients": [], "error": str(e)}), 500
+
+
+@app.route("/api/payments/client/<int:client_id>")
+@broad_view_required
+def api_payments_client(client_id):
+    try:
+        return jsonify(payments_ledger.client_ledger(client_id, role=session.get("role")))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 404
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/payments/client/<int:client_id>/receipt", methods=["POST"])
+@broad_view_required
+def api_payments_record(client_id):
+    try:
+        row = payments_ledger.record_receipt(client_id, request.get_json(silent=True) or {},
+                                             recorded_by=session["user_id"], role=session.get("role"))
+        return jsonify({"ok": True, "receipt": row})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/payments/receipts/<int:receipt_id>/confirm", methods=["POST"])
+@admin_required
+def api_payments_confirm(receipt_id):
+    if session.get("role") != ADMIN_ROLE:
+        return jsonify({"ok": False, "error": "Only an admin can confirm a receipt"}), 403
+    try:
+        body = request.get_json(silent=True) or {}
+        row = payments_ledger.confirm_receipt(receipt_id, confirmed_by=session["user_id"],
+                                              bank_credit_date=body.get("bank_credit_date"))
+        return jsonify({"ok": True, "receipt": row})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/payments/receipts/<int:receipt_id>/bounce", methods=["POST"])
+@admin_required
+def api_payments_bounce(receipt_id):
+    if session.get("role") != ADMIN_ROLE:
+        return jsonify({"ok": False, "error": "Only an admin can mark a receipt as bounced"}), 403
+    try:
+        body = request.get_json(silent=True) or {}
+        return jsonify({"ok": True, "receipt": payments_ledger.bounce_receipt(receipt_id, body.get("reason"))})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route("/api/clients", methods=["POST"])

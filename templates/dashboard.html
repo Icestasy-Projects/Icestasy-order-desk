@@ -305,7 +305,11 @@
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>
         Team
       </button>
-      {# Insights, Dues, Stock tabs hidden — re-enable when ready #}
+      <button class="tab-btn" id="page-tab-dues" onclick="switchPage('dues', this)">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        Payments
+      </button>
+      {# Insights and Stock tabs hidden — re-enable when ready #}
       {% endif %}
       {% if is_admin %}
       <button class="tab-btn" id="page-tab-mis" onclick="switchPage('mis', this)">
@@ -477,10 +481,11 @@
       </section>
     </div>
 
-    <div id="page-dues" class="hidden" style="display:none!important">
+    <div id="page-dues" class="hidden">
       <section class="step">
-        <div class="step-label">Client Dues</div>
-        <div class="opt-muted mt8" style="font-size:12px">Clients with an outstanding balance, highest first. Click a row to see the orders behind its balance.</div>
+        <div class="step-label">Payments</div>
+        <div class="opt-muted mt8" style="font-size:12px">What each client owes, with the oldest invoices settled first. Click a client to see the statement and record a payment.</div>
+        <div id="duesTotals" class="mt16"></div>
         <input id="duesSearch" class="search-input mt16" type="text"
                placeholder="Search by restaurant or locality…" oninput="handleDuesSearchInput(this.value)">
         <div id="duesList" class="mt16"></div>
@@ -783,6 +788,7 @@ function icon(name, cls) {
 }
 
 const IS_ADMIN = {{ "true" if is_admin else "false" }};
+const CAN_CONFIRM = {{ "true" if role == "admin" else "false" }};   // only an admin confirms or bounces a payment
 const IS_SUPER_ADMIN = {{ "true" if role == "admin" else "false" }};
 const IS_STRICT_ADMIN = {{ "true" if role == 'admin' else "false" }};
 const CAN_VIEW_TEAM = {{ "true" if can_view_team else "false" }};
@@ -1916,18 +1922,24 @@ let duesData = [];
 let duesSearchQuery = "";
 let expandedDueClientId = null;
 const duesDetailCache = {};
+const PAY_MODES = [["upi","UPI"],["neft","NEFT"],["rtgs","RTGS"],["imps","IMPS"],["cheque","Cheque"],["cash","Cash"],["other","Other"]];
+
+function fmtDay(d) {
+  return d ? new Date(d).toLocaleDateString("en-IN", {day: "2-digit", month: "short", year: "numeric"}) : "—";
+}
 
 async function loadDues() {
   const box = document.getElementById("duesList");
   box.innerHTML = `<div class="searching">Loading…</div>`;
-  const data = await fetch("/api/clients/dues").then(r => r.json());
+  const data = await fetch("/api/payments/dues").then(r => r.json());
   if (data.error) {
-    box.innerHTML = `<div class="opt-error">${icon("triangle-alert")} ${data.error}</div>`;
+    box.innerHTML = `<div class="opt-error">${icon("triangle-alert")} ${escapeHtml(data.error)}</div>`;
     return;
   }
   duesData = data.clients || [];
   duesSearchQuery = "";
   expandedDueClientId = null;
+  for (const k of Object.keys(duesDetailCache)) delete duesDetailCache[k];
   const search = document.getElementById("duesSearch");
   if (search) search.value = "";
   renderDuesTable();
@@ -1940,6 +1952,16 @@ function handleDuesSearchInput(val) {
 
 function renderDuesTable() {
   const box = document.getElementById("duesList");
+  const totals = document.getElementById("duesTotals");
+  const sum = (f) => duesData.reduce((s, d) => s + f(d), 0);
+  if (totals) {
+    totals.innerHTML = duesData.length ? `
+      <div class="opt-muted" style="font-size:13px">
+        <b>${fmt(sum(d => d.balance))}</b> outstanding across ${duesData.length} ${duesData.length === 1 ? "client" : "clients"} ·
+        <b>${fmt(sum(d => d.overdue))}</b> older than 15 days ·
+        <b>${fmt(sum(d => d.unconfirmed))}</b> collected, not yet confirmed in the bank
+      </div>` : "";
+  }
   if (!duesData.length) {
     box.innerHTML = `<div class="opt-muted">No clients have an outstanding balance</div>`;
     return;
@@ -1953,22 +1975,21 @@ function renderDuesTable() {
     box.innerHTML = `<div class="opt-muted">No clients match "${escapeHtml(duesSearchQuery)}"</div>`;
     return;
   }
+  const cell = (v) => v > 0.005 ? fmt(v) : "—";
   box.innerHTML = `
     <div style="overflow-x:auto">
       <table class="summary-table">
-        <thead><tr><th>Client</th><th>Locality</th><th>Last Paid</th><th class="num">Balance</th></tr></thead>
+        <thead><tr><th>Client</th><th>Locality</th><th>Last paid</th><th class="num">0–15 days</th><th class="num">16–30</th><th class="num">31–60</th><th class="num">61+</th><th class="num">Balance</th></tr></thead>
         <tbody>${rows.map(d => {
           const isOpen = expandedDueClientId === d.id;
-          let body = "";
-          if (isOpen) {
-            const detail = duesDetailCache[d.id];
-            body = `<tr><td colspan="4">${duesDetailHtml(detail)}</td></tr>`;
-          }
+          const body = isOpen ? `<tr><td colspan="8">${duesDetailHtml(d.id)}</td></tr>` : "";
           return `
           <tr onclick="toggleDueDetail(${d.id})" style="cursor:pointer">
             <td>${isOpen ? "▾" : "▸"} ${escapeHtml(d.business_name ?? "")}${d.primary_contact_phone ? `<br><span class="opt-sub">${escapeHtml(d.primary_contact_phone)}</span>` : ""}</td>
             <td>${escapeHtml(d.place && d.place !== "—" ? d.place : d.city)}</td>
-            <td>${d.last_payment_date ? new Date(d.last_payment_date).toLocaleDateString("en-IN", {day: "2-digit", month: "short", year: "numeric"}) : "—"}</td>
+            <td>${fmtDay(d.last_payment_date)}</td>
+            <td class="num">${cell(d.ageing["0-15"])}</td><td class="num">${cell(d.ageing["16-30"])}</td>
+            <td class="num">${cell(d.ageing["31-60"])}</td><td class="num">${cell(d.ageing["61+"])}</td>
             <td class="num"><span class="badge badge-red">${fmt(d.balance)}</span></td>
           </tr>${body}`;
         }).join("")}</tbody>
@@ -1976,22 +1997,51 @@ function renderDuesTable() {
     </div>`;
 }
 
-function duesDetailHtml(detail) {
-  if (!detail) return `<div class="searching">Loading…</div>`;
-  if (detail.error) return `<div class="opt-error">${icon("triangle-alert")} ${detail.error}</div>`;
-  if (!detail.orders.length) return `<div class="opt-muted">No outstanding orders</div>`;
-  return `
+function receiptStatusBadge(r) {
+  if (r.status === "confirmed") return `<span class="badge badge-green">Confirmed</span>`;
+  if (r.status === "bounced") return `<span class="badge badge-red">Bounced</span>`;
+  return `<span class="badge">Collected</span>`;
+}
+
+function duesDetailHtml(clientId) {
+  const d = duesDetailCache[clientId];
+  if (!d) return `<div class="searching">Loading…</div>`;
+  if (d.error) return `<div class="opt-error">${icon("triangle-alert")} ${escapeHtml(d.error)}</div>`;
+  const open = d.invoices.filter(i => i.outstanding > 0.005);
+  const invoices = open.length ? `
     <table class="summary-table mt8">
-      <thead><tr><th>Order</th><th>Date</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead>
-      <tbody>${detail.orders.map(o => `
-        <tr>
-          <td>${escapeHtml(o.order_no)}</td>
-          <td>${new Date(o.date).toLocaleDateString("en-IN", {day: "2-digit", month: "short", year: "numeric"})}</td>
-          <td class="num">${fmt(o.total)}</td>
-          <td class="num">${fmt(o.paid)}</td>
-          <td class="num">${o.balance > 0.01 ? fmt(o.balance) : "—"}</td>
-        </tr>`).join("")}</tbody>
-    </table>`;
+      <thead><tr><th>Invoice</th><th>Date</th><th class="num">Age</th><th class="num">Invoice value</th><th class="num">Outstanding</th></tr></thead>
+      <tbody>${open.map(i => `
+        <tr><td>${escapeHtml(i.order_no)}</td><td>${fmtDay(i.date)}</td><td class="num">${i.age_days == null ? "—" : i.age_days + " d"}</td>
+        <td class="num">${fmt(i.total)}</td><td class="num">${fmt(i.outstanding)}</td></tr>`).join("")}</tbody>
+    </table>` : `<div class="opt-muted mt8">Nothing outstanding${d.advance ? ` — client is ${fmt(d.advance)} in advance` : ""}.</div>`;
+  const receipts = d.receipts.length ? `
+    <table class="summary-table mt8">
+      <thead><tr><th>Received</th><th>Mode</th><th>Reference</th><th>Bank date</th><th class="num">Amount</th><th>Status</th>${CAN_CONFIRM ? "<th></th>" : ""}</tr></thead>
+      <tbody>${d.receipts.map(r => `
+        <tr><td>${fmtDay(r.received_on)}</td><td>${escapeHtml((PAY_MODES.find(m => m[0] === r.mode) || [0, r.mode])[1])}</td>
+        <td>${escapeHtml(r.reference || "—")}</td><td>${fmtDay(r.bank_credit_date)}</td><td class="num">${fmt(r.amount)}</td>
+        <td>${receiptStatusBadge(r)}</td>
+        ${CAN_CONFIRM ? `<td style="white-space:nowrap">${r.status === "collected" ? `<button class="btn-ghost" style="margin-right:6px" onclick="confirmReceipt(${r.id}, ${clientId}, event)">Confirm</button>` : ""}${r.status !== "bounced" ? `<button class="btn-ghost" onclick="bounceReceipt(${r.id}, ${clientId}, event)">Bounced</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody>
+    </table>` : `<div class="opt-muted mt8">No payments recorded yet.</div>`;
+  return `
+    <div onclick="event.stopPropagation()" style="padding:6px 2px">
+      <div class="opt-muted" style="font-size:13px">Invoiced <b>${fmt(d.invoiced)}</b> · received <b>${fmt(d.received)}</b>${d.scheme_credit ? ` · scheme credit <b>${fmt(d.scheme_credit)}</b>` : ""} · balance <b>${fmt(d.balance)}</b></div>
+      ${invoices}
+      <div class="step-label mt16" style="font-size:13px">Payments</div>
+      ${receipts}
+      <div class="step-label mt16" style="font-size:13px">Record a payment</div>
+      <div id="payForm-${clientId}" class="mt8" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
+        <label class="opt-sub">Amount received (₹) *<input id="payAmt-${clientId}" class="search-input" type="number" step="0.01" min="0" inputmode="decimal"></label>
+        <label class="opt-sub">Paid by<select id="payMode-${clientId}" class="search-input">${PAY_MODES.map(m => `<option value="${m[0]}">${m[1]}</option>`).join("")}</select></label>
+        <label class="opt-sub">UTR / cheque no.<input id="payRef-${clientId}" class="search-input"></label>
+        <label class="opt-sub">Date received<input id="payOn-${clientId}" class="search-input" type="date" value="${new Date().toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"})}"></label>
+        <label class="opt-sub">Date in bank (if known)<input id="payBank-${clientId}" class="search-input" type="date"></label>
+        <label class="opt-sub">Note<input id="payNote-${clientId}" class="search-input" placeholder="Optional"></label>
+      </div>
+      <div id="payErr-${clientId}" class="opt-error hidden mt8"></div>
+      <button class="btn-primary mt8" style="width:auto;padding:8px 18px" onclick="saveReceipt(${clientId}, this)">Save payment</button>
+    </div>`;
 }
 
 async function toggleDueDetail(clientId) {
@@ -2002,11 +2052,65 @@ async function toggleDueDetail(clientId) {
   }
   expandedDueClientId = clientId;
   renderDuesTable();
-  if (!duesDetailCache[clientId]) {
-    const detail = await fetch(`/api/clients/${clientId}/due-detail`).then(r => r.json());
-    duesDetailCache[clientId] = detail;
-    if (expandedDueClientId === clientId) renderDuesTable();
+  await reloadDueDetail(clientId);
+}
+
+async function reloadDueDetail(clientId) {
+  const detail = await fetch(`/api/payments/client/${clientId}`).then(r => r.json());
+  duesDetailCache[clientId] = detail;
+  if (expandedDueClientId === clientId) renderDuesTable();
+}
+
+async function saveReceipt(clientId, btn) {
+  const v = (id) => document.getElementById(`${id}-${clientId}`).value;
+  const err = document.getElementById(`payErr-${clientId}`);
+  err.classList.add("hidden");
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/payments/client/${clientId}/receipt`, {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({amount: v("payAmt"), mode: v("payMode"), reference: v("payRef"),
+                            received_on: v("payOn"), bank_credit_date: v("payBank"), note: v("payNote")}),
+    });
+    const data = await res.json();
+    if (!data.ok) { err.textContent = data.error || "Could not save the payment"; err.classList.remove("hidden"); return; }
+    await refreshDuesAfterChange(clientId);
+  } finally {
+    btn.disabled = false;
   }
+}
+
+async function refreshDuesAfterChange(clientId) {
+  const open = expandedDueClientId;
+  const data = await fetch("/api/payments/dues").then(r => r.json());
+  duesData = data.clients || [];
+  expandedDueClientId = open;
+  await reloadDueDetail(clientId);
+  renderDuesTable();
+}
+
+async function confirmReceipt(id, clientId, ev) {
+  ev.stopPropagation();
+  const bank = prompt("Date it reached the bank (YYYY-MM-DD). Leave blank to use the date entered, or today.", "");
+  if (bank === null) return;
+  const res = await fetch(`/api/payments/receipts/${id}/confirm`, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bank_credit_date: bank.trim()}),
+  });
+  const data = await res.json();
+  if (!data.ok) { alert(data.error || "Could not confirm"); return; }
+  await refreshDuesAfterChange(clientId);
+}
+
+async function bounceReceipt(id, clientId, ev) {
+  ev.stopPropagation();
+  const reason = prompt("Why is this payment being marked as bounced?", "");
+  if (reason === null) return;
+  const res = await fetch(`/api/payments/receipts/${id}/bounce`, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({reason}),
+  });
+  const data = await res.json();
+  if (!data.ok) { alert(data.error || "Could not update"); return; }
+  await refreshDuesAfterChange(clientId);
 }
 
 // Admin-only client onboarding — deliberately kept out of the New Order flow
