@@ -2137,7 +2137,6 @@ function addressCardHtml(c, a) {
         <input class="search-input" id="addr-gstin-${a.id}" placeholder="Address GSTIN (optional)" value="${escapeHtml(a.gstin)}" style="flex:1">
       </div>
       <div id="addr-error-${a.id}" class="opt-error"></div>
-      <button class="btn-option btn-sm" onclick="submitAddressEdit(${a.id})" style="align-self:flex-start">Save address</button>
     </div>`;
 }
 
@@ -2158,14 +2157,14 @@ function clientRowHtml(c) {
           </select></label>
         <label class="mt8" style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="client-special-${c.id}" ${c.special_price ? "checked" : ""}> Special price: not part of the prompt-payment scheme</label>
         <div id="client-error-${c.id}" class="opt-error mt8"></div>
-        <button class="btn-option btn-sm mt8" onclick="submitClientEdit(${c.id})">Save Changes</button>
       </div>
       <div class="mt16" style="display:flex;flex-direction:column;gap:10px">
         ${addrCards || '<div class="opt-muted">No addresses yet</div>'}
       </div>
       <button class="btn-option btn-sm mt8" onclick="showAddAddressForm(${c.id})">+ Add address</button>
       <div id="newaddr-${c.id}"></div>
-      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--slate-200)">
+      <div class="client-actions">
+        <button class="btn-primary btn-sm" id="client-save-${c.id}" onclick="saveClientAll(${c.id})">Save changes</button>
         <button class="btn-option btn-sm" style="color:var(--red,#ef4444);border-color:var(--red,#ef4444)" data-name="${escapeHtml(c.business_name || "")}" onclick="deleteClient(${c.id}, this.dataset.name)">Delete Client</button>
       </div>`;
   }
@@ -2181,7 +2180,7 @@ function clientRowHtml(c) {
           ${avatarHtml(c.business_name)}
           <div class="person-row-info">
             <span class="opt-name">${IS_ADMIN ? (isOpen ? "▾ " : "▸ ") : ""}${escapeHtml(c.business_name ?? "")} <span class="opt-muted" style="font-weight:normal">(${c.order_count || 0} order${c.order_count === 1 ? "" : "s"})</span></span>
-            <span class="opt-sub">${escapeHtml((c.primary_contact_name ? c.primary_contact_name + " · " : "") + (c.primary_contact_phone ? c.primary_contact_phone + " · " : "") + (c.place && c.place !== "—" ? c.place : "") + (c.gstin ? " · GSTIN " + c.gstin : ""))}</span>
+            <span class="opt-sub">${escapeHtml([c.primary_contact_name, c.primary_contact_phone, (c.place && c.place !== "—" ? c.place : ""), (c.gstin && !(isOpen && IS_ADMIN) ? "GSTIN " + c.gstin : "")].filter(Boolean).join(" · "))}</span>
           </div>
         </div>
         <div style="display:flex;gap:6px;align-items:center">
@@ -2190,7 +2189,7 @@ function clientRowHtml(c) {
         </div>
       </div>
     </div>
-    ${isOpen ? `<div class="mt8">${body}</div>` : ""}`;
+    ${isOpen ? `<div class="client-detail">${body}</div>` : ""}`;
 }
 
 function setClientGstFilter(value, btn) {
@@ -2362,24 +2361,45 @@ function renderClients() {
   box.innerHTML = html;
 }
 
-async function submitClientEdit(clientId) {
+// One Save for the whole open client: the client's own fields, plus any address that was edited.
+async function saveClientAll(clientId) {
+  const c = clientsData.find(x => x.id === clientId);
   const errBox = document.getElementById(`client-error-${clientId}`);
-  const payload = {
-    business_name: document.getElementById(`client-name-${clientId}`).value.trim(),
-    gstin: document.getElementById(`client-gstin-${clientId}`).value.trim(),
-    fssai_no: document.getElementById(`client-fssai-${clientId}`).value.trim(),
+  const btn = document.getElementById(`client-save-${clientId}`);
+  if (!c) return;
+  if (btn) btn.disabled = true;
+  errBox.textContent = "";
+  const val = id => (document.getElementById(id)?.value || "").trim();
+  let failed = false;
+  const clientPayload = {
+    business_name: val(`client-name-${clientId}`),
+    gstin: val(`client-gstin-${clientId}`),
+    fssai_no: val(`client-fssai-${clientId}`),
     special_price: !!document.getElementById(`client-special-${clientId}`)?.checked,
   };
   const buEl = document.getElementById(`client-bu-${clientId}`);
-  if (buEl && buEl.value !== buEl.dataset.orig) payload.business_unit = buEl.value;   // only when changed, so a guess is not silently confirmed
+  if (buEl && buEl.value !== buEl.dataset.orig) clientPayload.business_unit = buEl.value;   // only when changed, so a guess is not silently confirmed
   const res = await fetch(`/api/admin/clients/${clientId}`, {
-    method: "PATCH", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(payload),
-  }).then(r => r.json());
-  if (!res.ok) {
-    errBox.textContent = res.error || "Could not update client";
-    return;
+    method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(clientPayload),
+  }).then(r => r.json()).catch(() => ({ok: false, error: "Could not update client"}));
+  if (!res.ok) { errBox.textContent = res.error || "Could not update client"; failed = true; }
+  for (const a of (c.addresses || [])) {
+    const p = {
+      consignee_name: val(`addr-consignee-${a.id}`), line1: val(`addr-line1-${a.id}`), line2: val(`addr-line2-${a.id}`),
+      city: val(`addr-city-${a.id}`), state: val(`addr-state-${a.id}`), pincode: val(`addr-pincode-${a.id}`), gstin: val(`addr-gstin-${a.id}`),
+    };
+    const orig = {
+      consignee_name: a.consignee_name || "", line1: a.line1 || "", line2: a.line2 || "",
+      city: a.locality || a.city || "", state: a.state || "", pincode: a.pincode || "", gstin: a.gstin || "",
+    };
+    if (Object.keys(p).every(k => p[k] === orig[k])) continue;   // untouched address: leave it alone
+    const eb = document.getElementById(`addr-error-${a.id}`);
+    const r = await fetch(`/api/admin/addresses/${a.id}`, {
+      method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(p),
+    }).then(x => x.json()).catch(() => ({ok: false, error: "Could not update address"}));
+    if (!r.ok) { if (eb) eb.textContent = r.error || "Could not update address"; failed = true; }
   }
+  if (failed) { if (btn) btn.disabled = false; return; }
   loadClients();
 }
 
@@ -2481,28 +2501,6 @@ async function bulkDeleteClients() {
   expandedClient = null;
   renderClients();
   alert(`Deleted ${res.deleted} client${res.deleted !== 1 ? "s" : ""}`);
-}
-
-async function submitAddressEdit(addressId) {
-  const errBox = document.getElementById(`addr-error-${addressId}`);
-  const payload = {
-    consignee_name: document.getElementById(`addr-consignee-${addressId}`).value.trim(),
-    line1: document.getElementById(`addr-line1-${addressId}`).value.trim(),
-    line2: document.getElementById(`addr-line2-${addressId}`).value.trim(),
-    city: document.getElementById(`addr-city-${addressId}`).value.trim(),
-    state: document.getElementById(`addr-state-${addressId}`).value.trim(),
-    pincode: document.getElementById(`addr-pincode-${addressId}`).value.trim(),
-    gstin: document.getElementById(`addr-gstin-${addressId}`).value.trim(),
-  };
-  const res = await fetch(`/api/admin/addresses/${addressId}`, {
-    method: "PATCH", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(payload),
-  }).then(r => r.json());
-  if (!res.ok) {
-    errBox.textContent = res.error || "Could not update address";
-    return;
-  }
-  loadClients();
 }
 
 function showAddAddressForm(clientId) {
