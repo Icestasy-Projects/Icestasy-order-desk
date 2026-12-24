@@ -802,7 +802,11 @@ function filterMainSkuDropdown(query) {
     : pool
   ).filter(s => !alreadyAdded.has(String(s.id)));
   if (!filtered.length) {
-    listEl.innerHTML = `<div class="sku-picker-empty">${q ? "No matches" : "All flavours added"}</div>`;
+    // Tell "already in this order" apart from "no such flavour", so a flavour that
+    // is on the order is not mistaken for a missing one.
+    const inOrder = q && pool.some(s => s.flavour_name.toLowerCase().includes(q) && alreadyAdded.has(String(s.id)));
+    const msg = !q ? "All flavours added" : inOrder ? "Already in this order" : "No matches";
+    listEl.innerHTML = `<div class="sku-picker-empty">${msg}</div>`;
   } else {
     listEl.innerHTML = filtered.map(s =>
       `<div class="sku-picker-option" onmousedown="addSkuToOrder('${s.id}')">
