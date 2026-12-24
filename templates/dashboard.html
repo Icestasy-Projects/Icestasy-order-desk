@@ -375,7 +375,7 @@
       <section class="page-head">
         <div>
           <h1 class="page-title">Orders</h1>
-          <div class="page-sub">{% if is_admin %}Every order across the business.{% else %}Your orders from the last 30 days.{% endif %}</div>
+          
         </div>
         {% if is_admin %}
         <div class="page-actions">
@@ -401,7 +401,7 @@
     {% if is_admin %}
     <div id="page-clients" class="hidden">
       <section class="page-head">
-        <div><h1 class="page-title">Clients</h1><div class="page-sub">Businesses you sell to, grouped by city.</div></div>
+        <div><h1 class="page-title">Clients</h1></div>
         <div class="page-actions">
           <button id="addClientBtn" type="button" class="btn-option btn-with-icon" onclick="showAddClientForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add client</button>
           <button type="button" class="btn-option btn-with-icon" onclick="downloadClientList()">
@@ -440,7 +440,7 @@
     {% if can_view_team %}
     <div id="page-team" class="hidden">
       <section class="page-head">
-        <div><h1 class="page-title">Team</h1><div class="page-sub">Sales people and their regions.</div></div>
+        <div><h1 class="page-title">Team</h1></div>
         {% if is_admin %}
         <div class="page-actions">
           <button id="addTeamBtn" type="button" class="btn-option btn-with-icon" onclick="showAddTeamForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add sales person</button>
@@ -532,7 +532,7 @@
     {% if is_admin %}
     {% if role == "admin" %}
     <div id="page-credit-notes" class="hidden">
-      <section class="page-head"><div><h1 class="page-title">Credit notes</h1><div class="page-sub">Every discount is settled by credit note, never taken off an order or invoice.</div></div>
+      <section class="page-head"><div><h1 class="page-title">Credit notes</h1></div>
         <div class="page-actions"><button type="button" class="btn-option btn-with-icon" onclick="exportCreditNotes()">Download Excel</button></div></section>
       <section class="step page-body" id="schemeBox">
         <div class="cn-head"><b>Prompt-payment scheme</b></div>
@@ -557,7 +557,7 @@
     {% endif %}
 
     <div id="page-mis" class="hidden">
-      <section class="page-head"><div><h1 class="page-title">Sales MIS</h1><div class="page-sub">Sales by business unit, and flavours sold.</div></div></section>
+      <section class="page-head"><div><h1 class="page-title">Sales MIS</h1></div></section>
       <div class="page-toolbar"><div class="mis-mode-tabs mis-view-tabs">
         <button class="mis-mode-btn active" id="misViewUnits" onclick="setMisView('units')">Business units</button>
         <button class="mis-mode-btn" id="misViewFlavours" onclick="setMisView('flavours')">Flavours</button>
@@ -654,7 +654,7 @@
 
     <div id="page-flavours" class="hidden">
       <section class="page-head">
-        <div><h1 class="page-title">Flavours</h1><div class="page-sub">The catalogue, packs and regional prices.</div></div>
+        <div><h1 class="page-title">Flavours</h1></div>
         <div class="page-actions">
           <span id="flavourCount" class="fm-count"></span>
           <button class="fm-btn fm-btn-danger" id="bulkDeleteBtn" style="display:none" onclick="bulkDeleteFlavours()">

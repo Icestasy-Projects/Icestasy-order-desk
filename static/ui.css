@@ -770,3 +770,9 @@ html:has(> body.login-body) { overflow-x: hidden; }
 #teamList .dash-group { margin-top: 6px; }
 #teamList .dash-group:first-child { margin-top: 0; }
 @media (max-width: 640px) { .page-actions { flex-wrap: wrap; } }
+
+/* Toolbar: search button on the left (opens to the right), filters on the right */
+.xsearch { margin-left: 0; margin-right: auto; order: -1; }
+.xs-box { left: 0; right: auto; }
+.page-toolbar > :not(.xsearch) { margin-left: auto; }
+.page-toolbar > .xsearch ~ :not(.xsearch) { margin-left: auto; }
