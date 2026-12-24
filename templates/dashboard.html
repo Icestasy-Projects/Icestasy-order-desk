@@ -728,6 +728,9 @@
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     Download
   </button>
+  {% if is_admin %}
+  <button type="button" class="btn-ghost" id="reportXmlBtn" style="width:100%;margin-top:6px" onclick="downloadTallyXml()">Download Tally XML (test)</button>
+  {% endif %}
   <button type="button" class="btn-ghost" style="width:100%;margin-top:6px" onclick="closeReportModal()">Cancel</button>
 </div>
 
@@ -1000,6 +1003,24 @@ function onReportTypeChange() {
   const hideDates = val === "today";
   document.getElementById("reportDateRange").classList.toggle("hidden", hideDates);
   document.getElementById("reportCityWrap").classList.toggle("hidden", val === "sample");
+  const xmlBtn = document.getElementById("reportXmlBtn");
+  if (xmlBtn) xmlBtn.classList.toggle("hidden", !(val === "all" || val === "today"));
+}
+function downloadTallyXml() {
+  const type = document.getElementById("reportType").value;
+  const city = document.getElementById("reportCity").value;
+  const params = new URLSearchParams();
+  if (type === "today") {
+    const today = new Date().toISOString().slice(0, 10);
+    params.set("from", today);
+    params.set("to", today);
+  } else {
+    params.set("from", document.getElementById("reportFrom").value);
+    params.set("to", document.getElementById("reportTo").value);
+  }
+  if (city) params.set("city", city);
+  window.location = `/api/dashboard/export-tally-xml?${params.toString()}`;
+  closeReportModal();
 }
 function downloadReport() {
   const type = document.getElementById("reportType").value;
