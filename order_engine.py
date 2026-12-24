@@ -445,6 +445,11 @@ def get_client_addresses(client_id: int) -> list:
     return sb.schema("sales").from_("addresses").select("*").eq("client_id", client_id).execute().data
 
 
+def address_key(line1, line2, pincode) -> str:
+    """Identity of a delivery address for one client: the same text ignoring case, spaces and punctuation-free spacing."""
+    return re.sub(r"\s+", "", f"{line1 or ''}{line2 or ''}{pincode or ''}").lower()
+
+
 def create_address(client_id: int, data: dict) -> dict:
     sb = _sb()
     line1 = (data.get("line1") or "").strip()
@@ -463,6 +468,12 @@ def create_address(client_id: int, data: dict) -> dict:
         raise ValueError("Pincode is required")
 
     consignee_name = (data.get("consignee_name") or "").strip() or None
+
+    # The same address twice splits one site into two entries in the order picker. Refuse it.
+    wanted = address_key(line1, data.get("line2"), pincode)
+    for existing in get_client_addresses(client_id):
+        if address_key(existing.get("line1"), existing.get("line2"), existing.get("pincode")) == wanted:
+            raise ValueError("This client already has that address. Edit it instead of adding it again.")
 
     row = {
         "client_id": client_id,
