@@ -702,3 +702,71 @@ html:has(> body.login-body) { overflow-x: hidden; }
 .sch-warn { background: var(--warn-bg, #fef3c7); color: var(--warn-fg, #92400e); }
 .sch-done { background: var(--slate-100); color: var(--slate-700); }
 .sch-off { background: transparent; color: var(--slate-500); box-shadow: inset 0 0 0 1px var(--slate-300); }
+
+/* ── Layout pass: one rhythm and one left edge on every page ───────────────
+   title row (actions on the right) > toolbar (filters left, search right) > content */
+.header { border-bottom: 0; }
+@media (min-width: 960px) {
+  /* Header controls line up with the right edge of the page content */
+  .header { padding: 0; }
+  .header-inner { padding: 0 32px; box-sizing: border-box; }
+}
+.page-head { margin: 0; padding-top: 22px; align-items: flex-end; }
+.home-hero { padding-top: 22px; }
+.page-actions { align-items: center; }
+.page-actions .btn-option, .page-actions .btn-primary, .page-actions .fm-btn { min-height: 44px; }
+.page-toolbar { display: flex; align-items: center; gap: 12px; margin-top: 22px; min-height: 44px; position: relative; }
+.page-toolbar > .tab-bar-flat, .page-toolbar > .fm-status-filters, .page-toolbar > .mis-mode-tabs {
+  flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0;
+}
+.page-toolbar > .tab-bar-flat::-webkit-scrollbar, .page-toolbar > .fm-status-filters::-webkit-scrollbar { display: none; }
+.page-toolbar .tab-btn-flat { white-space: nowrap; }
+.page-toolbar .mis-view-tabs { margin: 0; }
+.page-body { margin-top: 16px; }
+.page-body.flavour-mgmt { padding: 0 !important; background: none; border: 0; }
+.page-body.step { margin-top: 16px; }
+/* Flat pages: the list itself is the card, like Orders */
+.list-card { background: var(--white); border: 1px solid var(--slate-200); border-radius: var(--radius); overflow: hidden; gap: 0; }
+.list-card:empty { display: none; }
+.list-card > .dash-group { margin: 0; }
+.list-card .dash-group-header { padding: 16px 20px; margin: 0; border: 0; align-items: center; }
+.list-card .dash-group-header:hover { background: var(--surface-2); color: var(--slate-900); }
+/* No rule under group headings anywhere */
+.dash-group-header { border-bottom: 0; }
+#teamList .dash-group-header { padding: 10px 2px 6px; margin-bottom: 0; }
+
+/* Search: a round button that opens as you hover or click it */
+.xsearch { position: relative; flex: 0 0 44px; width: 44px; height: 44px; margin-left: auto; display: block; }
+.xs-box {
+  position: absolute; right: 0; top: 0; z-index: 8; height: 44px; width: 44px; box-sizing: border-box;
+  display: flex; align-items: center; overflow: hidden; cursor: pointer;
+  background: var(--white); border: 1.5px solid var(--slate-200); border-radius: 999px;
+  transition: width .3s var(--ease), border-color .2s, box-shadow .2s;
+}
+.xs-icon { flex: 0 0 41px; height: 100%; display: grid; place-items: center; color: var(--slate-500); transition: color .2s; }
+.xsearch input {
+  flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; box-shadow: none; outline: none;
+  padding: 0 18px 0 0; font: inherit; font-size: 14px; color: var(--slate-900); opacity: 0; transition: opacity .2s;
+}
+.xsearch input::placeholder { color: var(--slate-500); opacity: .85; }
+.xsearch:hover .xs-box, .xsearch:focus-within .xs-box, .xsearch:has(input:not(:placeholder-shown)) .xs-box {
+  width: min(360px, calc(100vw - 48px)); cursor: text;
+}
+.xsearch:hover input, .xsearch:focus-within input, .xsearch:has(input:not(:placeholder-shown)) input { opacity: 1; }
+.xsearch:hover .xs-box, .xsearch:focus-within .xs-box { border-color: var(--brand); }
+.xsearch:focus-within .xs-box { box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 18%, transparent); }
+.xsearch:hover .xs-icon, .xsearch:focus-within .xs-icon { color: var(--brand); }
+.xsearch:has(input:not(:placeholder-shown)) .xs-icon { color: var(--brand); }
+
+@media (max-width: 959px) { .page-head { padding-top: 6px; } }
+@media (max-width: 640px) {
+  .page-actions { width: 100%; }
+  .page-actions > * { flex: 1 1 auto; }
+  .xsearch input { font-size: 16px; }
+}
+.page-actions { flex-wrap: nowrap; }
+.page-actions .fm-count { white-space: nowrap; }
+.header { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+#teamList .dash-group { margin-top: 6px; }
+#teamList .dash-group:first-child { margin-top: 0; }
+@media (max-width: 640px) { .page-actions { flex-wrap: wrap; } }

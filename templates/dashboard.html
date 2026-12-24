@@ -333,9 +333,6 @@
           <h1 class="greeting-title" id="greetingTitle"></h1>
           <div class="greeting-sub">{{ role_label }} · <span id="todayLabel"></span></div>
         </div>
-        <div class="page-actions">
-          <a class="btn-primary btn-lg btn-with-icon" href="/new-order"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> New order</a>
-        </div>
       </section>
 
       <section class="home-kpis" style="margin-top:22px"><div id="overviewRow" class="overview-row"></div></section>
@@ -386,14 +383,15 @@
         </div>
         {% endif %}
       </section>
-      <section style="margin-top:18px">
+      <div class="page-toolbar">
         <div class="tab-bar-flat" id="groupTabs">
           <button class="tab-btn-flat active" onclick="setGrouping('none', this)">All</button>
           <button class="tab-btn-flat" onclick="setGrouping('today', this)">Today</button>
           <button class="tab-btn-flat" onclick="setGrouping('client', this)">By client</button>
         </div>
-        <input id="dashSearch" class="search-input mt16" type="text"
-               placeholder="Search by client, city or order number" oninput="handleSearchInput(this.value)">
+        <label class="xsearch"><span class="xs-box"><span class="xs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span><input id="dashSearch" type="text" autocomplete="off" aria-label="Search by client, city or order number" placeholder="Search by client, city or order number" oninput="handleSearchInput(this.value)"></span></label>
+      </div>
+      <section class="page-body">
         <p class="swipe-hint mt16" id="swipeHint">Swipe an order left for quick actions.</p>
         <div id="ordersBox" class="mt16"></div>
         <div id="ordersPagination" class="mt8"></div>
@@ -402,22 +400,24 @@
 
     {% if is_admin %}
     <div id="page-clients" class="hidden">
-      <section class="page-head"><div><h1 class="page-title">Clients</h1><div class="page-sub">Businesses you sell to, grouped by city.</div></div></section>
-      <section class="step" style="margin-top:18px">
-        <div class="step-label">Clients</div>
-        <input id="clientSearch" class="search-input mt16" type="text"
-               placeholder="Search by name, contact, phone, or GSTIN…" oninput="handleClientSearchInput(this.value)">
-        <div class="btn-group mt8" style="gap:8px">
-          <button id="addClientBtn" type="button" class="btn-option btn-sm" onclick="showAddClientForm()">+ Add Client</button>
-          <button type="button" class="btn-option btn-sm" onclick="downloadClientList()">
+      <section class="page-head">
+        <div><h1 class="page-title">Clients</h1><div class="page-sub">Businesses you sell to, grouped by city.</div></div>
+        <div class="page-actions">
+          <button id="addClientBtn" type="button" class="btn-option btn-with-icon" onclick="showAddClientForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add client</button>
+          <button type="button" class="btn-option btn-with-icon" onclick="downloadClientList()">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-            Download List
+            Download list
           </button>
-          <button type="button" class="btn-option btn-sm" onclick="openClientImport()">Import Clients</button>
+          <button type="button" class="btn-option btn-with-icon" onclick="openClientImport()">Import clients</button>
         </div>
-        <div class="tab-bar-flat mt8" id="clientGstFilterTabs"></div>
+      </section>
+      <div class="page-toolbar">
+        <div class="tab-bar-flat" id="clientGstFilterTabs"></div>
+        <label class="xsearch"><span class="xs-box"><span class="xs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span><input id="clientSearch" type="text" autocomplete="off" aria-label="Search by name, contact, phone, or GSTIN" placeholder="Search by name, contact, phone, or GSTIN" oninput="handleClientSearchInput(this.value)"></span></label>
+      </div>
+      <section class="page-body">
         <div id="addClientFormBox"></div>
-        <div id="clientsList" class="option-list mt16"></div>
+        <div id="clientsList" class="option-list list-card"></div>
         <div id="bulkActionBar" class="bulk-action-bar hidden">
           <span class="bulk-count" id="bulkCount">0</span>
           <div class="bulk-sep"></div>
@@ -439,19 +439,26 @@
 
     {% if can_view_team %}
     <div id="page-team" class="hidden">
-      <section class="page-head"><div><h1 class="page-title">Team</h1><div class="page-sub">Sales people and their regions.</div></div></section>
-      <section class="step" style="margin-top:18px">
-        <div class="step-label">Sales Team</div>
+      <section class="page-head">
+        <div><h1 class="page-title">Team</h1><div class="page-sub">Sales people and their regions.</div></div>
         {% if is_admin %}
-        <button id="addTeamBtn" type="button" class="btn-option btn-sm mt16" onclick="showAddTeamForm()">+ Add sales person</button>
-        <div id="addTeamFormBox"></div>
-        <div id="editTeamBox" class="hidden"></div>
+        <div class="page-actions">
+          <button id="addTeamBtn" type="button" class="btn-option btn-with-icon" onclick="showAddTeamForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add sales person</button>
+        </div>
         {% endif %}
-        <label class="fm-checkbox-label {{ 'mt8' if is_admin else 'mt16' }}">
+      </section>
+      <div class="page-toolbar">
+        <label class="fm-checkbox-label">
           <input type="checkbox" id="showInactiveTeam" onchange="renderTeam()">
           Show inactive members<span id="inactiveTeamCount"></span>
         </label>
-        <div id="teamList" class="option-list mt16"></div>
+      </div>
+      <section class="page-body">
+        {% if is_admin %}
+        <div id="addTeamFormBox"></div>
+        <div id="editTeamBox" class="hidden"></div>
+        {% endif %}
+        <div id="teamList" class="option-list"></div>
       </section>
     </div>
 
@@ -526,8 +533,8 @@
     {% if role == "admin" %}
     <div id="page-credit-notes" class="hidden">
       <section class="page-head"><div><h1 class="page-title">Credit notes</h1><div class="page-sub">Every discount is settled by credit note, never taken off an order or invoice.</div></div>
-        <button type="button" class="btn-option" onclick="exportCreditNotes()">Download Excel</button></section>
-      <section class="step" style="margin-top:18px" id="schemeBox">
+        <div class="page-actions"><button type="button" class="btn-option btn-with-icon" onclick="exportCreditNotes()">Download Excel</button></div></section>
+      <section class="step page-body" id="schemeBox">
         <div class="cn-head"><b>Prompt-payment scheme</b></div>
         <p class="opt-muted" style="margin:0 0 12px">Each month, an outlet that pays on time earns one scheme credit note for the previous month's billing. It is adjusted against future invoices, with no cash paid out.</p>
         <div class="cn-filters">
@@ -536,7 +543,7 @@
         </div>
         <div id="schemeOut"></div>
       </section>
-      <section class="step" style="margin-top:18px">
+      <section class="step page-body">
         <div class="cn-filters">
           <label>From<input type="date" id="cnFrom" onchange="loadCnPage()"></label>
           <label>To<input type="date" id="cnTo" onchange="loadCnPage()"></label>
@@ -551,12 +558,12 @@
 
     <div id="page-mis" class="hidden">
       <section class="page-head"><div><h1 class="page-title">Sales MIS</h1><div class="page-sub">Sales by business unit, and flavours sold.</div></div></section>
-      <div class="mis-mode-tabs mis-view-tabs">
+      <div class="page-toolbar"><div class="mis-mode-tabs mis-view-tabs">
         <button class="mis-mode-btn active" id="misViewUnits" onclick="setMisView('units')">Business units</button>
         <button class="mis-mode-btn" id="misViewFlavours" onclick="setMisView('flavours')">Flavours</button>
-      </div>
+      </div></div>
 
-      <section class="step" id="misUnitsView" style="margin-top:18px">
+      <section class="step page-body" id="misUnitsView">
         <div class="mis-toolbar">
           <div>
             <div class="step-label" style="margin-bottom:0" id="muTitle">Sales by business unit</div>
@@ -591,7 +598,7 @@
       </section>
 
       <div id="misFlavoursView" class="hidden">
-      <section class="step" style="margin-top:18px">
+      <section class="step page-body">
         <div class="mis-toolbar">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <div class="step-label" style="margin-bottom:0" id="misTitle">Daily Sales — MIS</div>
@@ -646,35 +653,28 @@
     </div>
 
     <div id="page-flavours" class="hidden">
-      <section class="page-head"><div><h1 class="page-title">Flavours</h1><div class="page-sub">The catalogue, packs and regional prices.</div></div></section>
-      <section class="step flavour-mgmt" style="margin-top:18px">
-        <div class="fm-toolbar">
-          <div class="fm-toolbar-left">
-            <div class="step-label" style="margin-bottom:0">Flavour Management</div>
-            <span id="flavourCount" class="fm-count"></span>
-          </div>
-          <div class="fm-toolbar-right">
-            <button class="fm-btn fm-btn-danger" id="bulkDeleteBtn" style="display:none" onclick="bulkDeleteFlavours()">
+      <section class="page-head">
+        <div><h1 class="page-title">Flavours</h1><div class="page-sub">The catalogue, packs and regional prices.</div></div>
+        <div class="page-actions">
+          <span id="flavourCount" class="fm-count"></span>
+          <button class="fm-btn fm-btn-danger" id="bulkDeleteBtn" style="display:none" onclick="bulkDeleteFlavours()">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
               Delete selected</button>
-            <button class="fm-btn fm-btn-primary" onclick="showAddFlavourForm()">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-              Add flavour</button>
-          </div>
+          <button class="btn-primary btn-with-icon" style="min-height:44px;padding:0 18px" onclick="showAddFlavourForm()">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Add flavour</button>
         </div>
-        <div class="fm-filter-row">
-          <div class="fm-search-row" style="flex:1">
-            <span class="fm-search-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
-            <input id="flavourSearch" class="fm-search" type="text"
-                   placeholder="Search flavours…" oninput="handleFlavourSearchInput(this.value)">
-          </div>
-          <div class="fm-status-filters" id="fmStatusFilters">
-            <button class="fm-filter-chip active" data-status="all" onclick="setFlavourStatusFilter('all', this)">All</button>
-            <button class="fm-filter-chip" data-status="active" onclick="setFlavourStatusFilter('active', this)">Active</button>
-            <button class="fm-filter-chip" data-status="inactive" onclick="setFlavourStatusFilter('inactive', this)">Inactive</button>
-            <button class="fm-filter-chip" data-status="discontinued" onclick="setFlavourStatusFilter('discontinued', this)">Discontinued</button>
-          </div>
+      </section>
+      <div class="page-toolbar">
+        <div class="fm-status-filters" id="fmStatusFilters">
+          <button class="fm-filter-chip active" data-status="all" onclick="setFlavourStatusFilter('all', this)">All</button>
+          <button class="fm-filter-chip" data-status="active" onclick="setFlavourStatusFilter('active', this)">Active</button>
+          <button class="fm-filter-chip" data-status="inactive" onclick="setFlavourStatusFilter('inactive', this)">Inactive</button>
+          <button class="fm-filter-chip" data-status="discontinued" onclick="setFlavourStatusFilter('discontinued', this)">Discontinued</button>
         </div>
+        <label class="xsearch"><span class="xs-box"><span class="xs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span><input id="flavourSearch" type="text" autocomplete="off" aria-label="Search flavours" placeholder="Search flavours" oninput="handleFlavourSearchInput(this.value)"></span></label>
+      </div>
+      <section class="page-body flavour-mgmt">
         <div class="fm-select-all-row" id="selectAllRow" style="display:none">
           <label class="fm-checkbox-label">
             <input type="checkbox" id="selectAllCb" onchange="toggleSelectAll(this.checked)">
