@@ -1790,6 +1790,47 @@ def fetch_report_order_shipping(order_ids: list) -> dict:
     return out
 
 
+def fetch_tally_party_details(order_ids: list) -> dict:
+    """For the Tally XML export: {order_id: {...}} with the billing party, the bill-to address and the
+    ship-to address with its consignee, for each order. Read-only."""
+    if not order_ids:
+        return {}
+    sb = _sb()
+    CHUNK = 600
+    orders = []
+    for i in range(0, len(order_ids), CHUNK):
+        orders.extend(sb.schema("sales").from_("orders")
+                      .select("id, order_no, client_id, billing_address_id, shipping_address_id, consignee_name")
+                      .in_("id", order_ids[i:i + CHUNK]).execute().data or [])
+    client_ids = sorted({o["client_id"] for o in orders if o.get("client_id")})
+    clients = {}
+    for i in range(0, len(client_ids), CHUNK):
+        for c in (sb.schema("sales").from_("clients").select("id, business_name, gstin")
+                  .in_("id", client_ids[i:i + CHUNK]).execute().data or []):
+            clients[c["id"]] = c
+    addr_ids = sorted({a for o in orders for a in (o.get("billing_address_id"), o.get("shipping_address_id")) if a})
+    addrs = {}
+    for i in range(0, len(addr_ids), CHUNK):
+        for a in (sb.schema("sales").from_("addresses")
+                  .select("id, line1, line2, locality, city, state, pincode, gstin, consignee_name")
+                  .in_("id", addr_ids[i:i + CHUNK]).execute().data or []):
+            addrs[a["id"]] = a
+    out = {}
+    for o in orders:
+        client = clients.get(o.get("client_id"), {})
+        ship = addrs.get(o.get("shipping_address_id")) or {}
+        bill = addrs.get(o.get("billing_address_id")) or ship
+        out[o["id"]] = {
+            "order_no": o.get("order_no") or "",
+            "party_name": (client.get("business_name") or "").strip(),
+            "party_gstin": (client.get("gstin") or "").strip(),
+            "bill": bill, "ship": ship,
+            # The consignee typed on the order wins; the ship-to site's name is the fallback.
+            "consignee_name": (o.get("consignee_name") or "").strip() or (ship.get("consignee_name") or "").strip(),
+        }
+    return out
+
+
 def fetch_payment_summaries(order_ids: list) -> dict:
     """Bulk-fetch total paid amount per order.
     Returns {order_id: total_paid_float}."""

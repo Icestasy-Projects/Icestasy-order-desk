@@ -26,7 +26,7 @@ from order_engine import (
     set_sku_price, list_pack_formats, add_sku_to_flavour, set_sku_status, delete_flavours,
     update_client, update_address, delete_client, bulk_update_clients_city, bulk_delete_clients,
     get_order_lines, mark_order_completed, flavour_sales_summary,
-    fetch_report_order_lines, fetch_report_order_shipping, fetch_payment_summaries,
+    fetch_report_order_lines, fetch_report_order_shipping, fetch_payment_summaries, fetch_tally_party_details,
     get_sku_price, price_region_for_city,
     check_pending_orders, todays_orders_for_client, get_todays_order_for_edit, edit_todays_order, cancel_order, should_auto_hold, put_on_hold, release_hold,
     get_order_detail, update_order,
@@ -775,6 +775,46 @@ def api_dashboard_export():
     filename = f"icestasy-orders-{report_type}{city_tag}-{date.today().isoformat()}.xlsx"
     return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                       as_attachment=True, download_name=filename)
+
+
+@app.route("/api/dashboard/export-tally-xml")
+def api_dashboard_export_tally_xml():
+    """Tally XML voucher file(s) for billable orders: one file per Tally company (a zip when several)."""
+    if session.get("role") != ADMIN_ROLE:
+        return jsonify({"ok": False, "error": "Admin only"}), 403
+    from reports import filter_orders_by_city, _in_range
+    from tally_xml import build_tally_xml_files
+    from gst_calc import UnsupportedGstRate
+    import io, zipfile
+    date_from = request.args.get("from") or None
+    date_to = request.args.get("to") or None
+    city_filter = request.args.get("city") or None
+    orders = list_dashboard_orders(user_id=session["user_id"], role=session["role"],
+                                   region=session.get("region", ""))
+    if date_from or date_to:
+        orders = [o for o in orders if _in_range(o.get("created_at", ""), date_from, date_to)]
+    orders = filter_orders_by_city(orders, city_filter)
+    order_ids = [o["id"] for o in orders]
+    lines_by_order = fetch_report_order_lines(order_ids)
+    for o in orders:
+        o["lines"] = lines_by_order.get(o["id"], [])
+    party_by_order = fetch_tally_party_details(order_ids)
+    stamp = date.today().isoformat()
+    try:
+        files = build_tally_xml_files(orders, party_by_order, split_by_company=not city_filter, stamp=stamp)
+    except UnsupportedGstRate as e:
+        return jsonify({"ok": False, "error": f"Export blocked: {e} Fix the SKU's GST rate or contact accounts."}), 422
+    if not files:
+        return jsonify({"ok": False, "error": "No approved, dispatched or delivered orders with items in that range."}), 404
+    if len(files) == 1:
+        name, data, _ = files[0]
+        return send_file(io.BytesIO(data), mimetype="application/xml", as_attachment=True, download_name=name)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data, _ in files:
+            z.writestr(name, data)
+    buf.seek(0)
+    return send_file(buf, mimetype="application/zip", as_attachment=True, download_name=f"icestasy-tally-vouchers-{stamp}.zip")
 
 
 @app.route("/api/dashboard/export-sample-orders")
