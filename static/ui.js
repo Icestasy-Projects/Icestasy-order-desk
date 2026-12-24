@@ -19,6 +19,31 @@
     return ia - ib || String(a).localeCompare(String(b));
   };
 
+  /* ── Collapsible side navigation (desktop) ─────────────────────────── */
+  try { if (localStorage.getItem("icestasy_nav") === "collapsed") root.classList.add("nav-collapsed"); } catch (_) {}
+  function initNavToggle() {
+    var bar = document.querySelector(".tab-bar");
+    if (!bar || bar.querySelector(".nav-toggle")) return;
+    bar.querySelectorAll(".tab-btn").forEach(function (b) { b.title = b.textContent.replace(/\s+/g, " ").trim(); });
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "nav-toggle";
+    btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg><span>Collapse</span>';
+    function sync() {
+      var c = root.classList.contains("nav-collapsed");
+      btn.setAttribute("aria-label", c ? "Expand the menu" : "Collapse the menu");
+      btn.title = c ? "Expand the menu" : "Collapse the menu";
+      btn.setAttribute("aria-expanded", c ? "false" : "true");
+    }
+    btn.addEventListener("click", function () {
+      var c = root.classList.toggle("nav-collapsed");
+      try { localStorage.setItem("icestasy_nav", c ? "collapsed" : "open"); } catch (_) {}
+      sync();
+    });
+    sync();
+    bar.appendChild(btn);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initNavToggle); else initNavToggle();
+
   /* ── Theme + circular wipe ─────────────────────────────────────────── */
   UI.theme = function () { return root.getAttribute("data-theme") === "dark" ? "dark" : "light"; };
   function applyTheme(t) {
