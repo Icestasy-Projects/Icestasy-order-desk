@@ -805,3 +805,14 @@ html:has(> body.login-body) { overflow-x: hidden; }
   html.nav-collapsed .tab-btn .icon { width: 20px; height: 20px; }
 }
 @media (min-width: 960px) { html.nav-collapsed .tab-bar-inner { width: 100%; box-sizing: border-box; } }
+
+/* ── Clients list: rows and the open editor sit inside the list card ───── */
+.list-card .option-btn { border: 0; border-bottom: 1px solid var(--slate-200); border-radius: 0; box-shadow: none; background: transparent; padding: 12px 20px; }
+.list-card .option-btn:hover { background: var(--surface-2); }
+.client-detail { padding: 6px 20px 20px; border-bottom: 1px solid var(--slate-200); background: var(--surface-2); min-width: 0; }
+.client-detail input, .client-detail select { width: 100%; box-sizing: border-box; max-width: 100%; }
+.client-detail input[type="checkbox"] { width: auto; }
+.client-detail .btn-group > input { min-width: 0; }
+.client-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--slate-200); }
+.client-actions .btn-primary { min-height: 40px; padding: 0 22px; }
+.client-actions .btn-primary, .client-actions .btn-option { width: auto; margin: 0; }
