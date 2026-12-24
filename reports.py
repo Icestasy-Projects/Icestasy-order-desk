@@ -111,6 +111,31 @@ def _report_city(o: dict) -> str:
     return "Mumbai" if city in MMR_CITIES else (city or "—")
 
 
+# Tally keeps one company per state, so the Tally import sheet is split the same way.
+# Mumbai and Pune share the Maharashtra company; every other city has its own.
+_COMPANY_BY_CITY = {"Mumbai": "Maharashtra", "Pune": "Maharashtra", "Bengaluru": "Bengaluru",
+                    "Bangalore": "Bengaluru", "Hyderabad": "Hyderabad", "Delhi": "Delhi"}
+COMPANY_ORDER = ["Maharashtra", "Bengaluru", "Delhi", "Hyderabad", "Rest of India"]
+
+
+def _report_company(o: dict) -> str:
+    return _COMPANY_BY_CITY.get(_report_city(o), "Rest of India")
+
+
+def filter_orders_by_city(orders: list, city_filter) -> list:
+    """Keep the orders of one city, or of one Tally company ("Maharashtra" = Mumbai + Pune).
+    "ROI" keeps the cities that are not one of the five own cities. No filter keeps everything."""
+    if not city_filter:
+        return orders
+    if city_filter == "ROI":
+        return [o for o in orders if _report_city(o) not in _COMPANY_BY_CITY]
+    if city_filter == "Maharashtra":
+        return [o for o in orders if _report_company(o) == "Maharashtra"]
+    if city_filter == "Bengaluru":
+        return [o for o in orders if _report_city(o) in ("Bengaluru", "Bangalore")]
+    return [o for o in orders if _report_city(o) == city_filter]
+
+
 GROUP_KEY_FUNCS = {
     "month": lambda o: _month_label(o.get("created_at", "")),
     "city": _report_city,
@@ -509,7 +534,8 @@ def _write_client_summary_sheet(ws, orders: list, subtitle_text: str):
 
 
 def build_orders_workbook(orders: list, role_label: str, full_name: str,
-                           report_type: str = "all", date_from: str = None, date_to: str = None) -> io.BytesIO:
+                           report_type: str = "all", date_from: str = None, date_to: str = None,
+                           split_by_company: bool = False) -> io.BytesIO:
     if report_type not in REPORT_TYPE_LABELS:
         report_type = "all"
     if report_type == "month" and not date_from and not date_to:
@@ -523,13 +549,20 @@ def build_orders_workbook(orders: list, role_label: str, full_name: str,
 
     wb = Workbook()
     if report_type == "all":
+        # One sheet per month, or per company and month when the report covers all cities,
+        # so each Tally company gets its own import sheet.
         month_groups = defaultdict(list)
         for o in orders:
-            month_groups[_month_key_ist(o.get("created_at", ""))].append(o)
+            company = _report_company(o) if split_by_company else ""
+            month_groups[(COMPANY_ORDER.index(company) if company else 0, company,
+                          _month_key_ist(o.get("created_at", "")))].append(o)
         first = True
         for key in sorted(month_groups.keys()):
             month_orders = month_groups[key]
-            sheet_name = _month_sheet_name(key)
+            _, company, month_key = key
+            sheet_name = _month_sheet_name(month_key)
+            if company:
+                sheet_name = f"{company} {sheet_name}"[:31]
             if first:
                 ws = wb.active
                 ws.title = sheet_name
