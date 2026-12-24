@@ -739,7 +739,7 @@ def api_dashboard_orders():
 
 @app.route("/api/dashboard/export")
 def api_dashboard_export():
-    from reports import build_orders_workbook, _report_city
+    from reports import build_orders_workbook, filter_orders_by_city
     role = session["role"]
     report_type = request.args.get("type", "all")
     date_from = request.args.get("from") or None
@@ -752,14 +752,7 @@ def api_dashboard_export():
     if date_from or date_to:
         from reports import _in_range
         orders = [o for o in orders if _in_range(o.get("created_at", ""), date_from, date_to)]
-    if city_filter:
-        known = {"Mumbai", "Pune", "Bengaluru", "Hyderabad", "Delhi"}
-        if city_filter == "ROI":
-            orders = [o for o in orders if _report_city(o) not in known]
-        elif city_filter == "Bengaluru":
-            orders = [o for o in orders if _report_city(o) in ("Bengaluru", "Bangalore")]
-        else:
-            orders = [o for o in orders if _report_city(o) == city_filter]
+    orders = filter_orders_by_city(orders, city_filter)
     order_ids = [o["id"] for o in orders]
     lines_by_order = fetch_report_order_lines(order_ids)
     paid_by_order = fetch_payment_summaries(order_ids)
@@ -773,7 +766,8 @@ def api_dashboard_export():
     from gst_calc import UnsupportedGstRate
     try:
         buf = build_orders_workbook(orders, role_label=role_label, full_name=full_name,
-                                     report_type=report_type, date_from=date_from, date_to=date_to)
+                                     report_type=report_type, date_from=date_from, date_to=date_to,
+                                     split_by_company=not city_filter)
     except UnsupportedGstRate as e:
         # Refuse rather than write a voucher the Tally layout cannot book correctly.
         return jsonify({"ok": False, "error": f"Export blocked: {e} Fix the SKU's GST rate or contact accounts."}), 422
@@ -785,7 +779,7 @@ def api_dashboard_export():
 
 @app.route("/api/dashboard/export-sample-orders")
 def api_export_sample_orders():
-    from reports import build_orders_workbook, _report_city
+    from reports import build_orders_workbook, filter_orders_by_city
     try:
         orders = list_sample_orders(user_id=session["user_id"], role=session["role"])
         date_from = request.args.get("from") or None
@@ -794,14 +788,7 @@ def api_export_sample_orders():
         if date_from or date_to:
             from reports import _in_range
             orders = [o for o in orders if _in_range(o.get("created_at", ""), date_from, date_to)]
-        if city_filter:
-            known = {"Mumbai", "Pune", "Bengaluru", "Hyderabad", "Delhi"}
-            if city_filter == "ROI":
-                orders = [o for o in orders if _report_city(o) not in known]
-            elif city_filter == "Bengaluru":
-                orders = [o for o in orders if _report_city(o) in ("Bengaluru", "Bangalore")]
-            else:
-                orders = [o for o in orders if _report_city(o) == city_filter]
+        orders = filter_orders_by_city(orders, city_filter)
         order_ids = [o["id"] for o in orders]
         lines_by_order = fetch_sample_report_order_lines(order_ids)
         for o in orders:
@@ -812,7 +799,8 @@ def api_export_sample_orders():
         role_label = ROLE_LABELS.get(session["role"], session["role"])
         full_name = session.get("full_name") or ""
         buf = build_orders_workbook(orders, role_label=role_label, full_name=full_name,
-                                     report_type="all", date_from=date_from, date_to=date_to)
+                                     report_type="all", date_from=date_from, date_to=date_to,
+                                     split_by_company=not city_filter)
         city_tag = f"-{city_filter}" if city_filter else ""
         filename = f"icestasy-sample-orders{city_tag}-{date.today().isoformat()}.xlsx"
         return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
