@@ -61,7 +61,11 @@ PUBLIC_ENDPOINTS = {"login", "static", "healthz"}
 PASSWORD_CHANGE_ENDPOINTS = {"login", "static", "change_password", "logout"}
 ADMIN_ROLE = "admin"  # unified role: full access, add clients, approve/reject orders for invoicing
 # Admin sees everything; regional heads see their region's orders/team, not just their own.
-BROAD_VIEW_ROLES = {ADMIN_ROLE, *REGION_HEAD_ROLES}
+# Sales Admin ("manager" in the database): sees every region like an admin, but changes nothing. The check in
+# require_login below refuses every request that is not a read, so no route can be missed.
+VIEW_ONLY_ROLES = {"manager"}
+BROAD_VIEW_ROLES = {ADMIN_ROLE, *VIEW_ONLY_ROLES, *REGION_HEAD_ROLES}
+VIEW_ONLY_MESSAGE = "Your Sales Admin account is view-only: you can look at everything but not change anything."
 # Only these roles may add, edit, move or delete clients and their addresses (regional heads can view them).
 # An accountant otherwise sees what a sales team member sees.
 CLIENT_MANAGER_ROLES = {ADMIN_ROLE, "accounts"}
@@ -126,6 +130,9 @@ def require_login():
         if request.path.startswith("/api/"):
             return jsonify({"error": "password_change_required"}), 403
         return redirect(url_for("change_password"))
+    if (session.get("role") in VIEW_ONLY_ROLES and request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.endpoint not in PASSWORD_CHANGE_ENDPOINTS):
+        return jsonify({"ok": False, "error": VIEW_ONLY_MESSAGE, "view_only": True}), 403
 
 
 def admin_required(view):
@@ -356,6 +363,7 @@ def _render_dashboard(initial_page):
                             is_admin=role in BROAD_VIEW_ROLES,
                             can_view_team=role in BROAD_VIEW_ROLES,
                             can_manage_clients=role in CLIENT_MANAGER_ROLES,
+                            view_only=role in VIEW_ONLY_ROLES,
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
                             region_head_roles_json=json.dumps(REGION_HEAD_ROLES),
@@ -383,6 +391,8 @@ def healthz():
 @app.route("/new-order")
 def new_order():
     role = session.get("role")
+    if role in VIEW_ONLY_ROLES:
+        return redirect(url_for("index"))
     return render_template("index.html", user_email=session.get("user_email"),
                             full_name=session.get("full_name"), role=role,
                             role_label=ROLE_LABELS.get(role, role),
