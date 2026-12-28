@@ -696,7 +696,7 @@
 
 <div class="modal-backdrop" id="reportModalBackdrop" onclick="closeReportModal()"></div>
 <div class="modal-box" id="reportModal">
-  <div class="modal-title">Download Excel Report</div>
+  <div class="modal-title">Download Report</div>
   <label class="rpt-label">Report type</label>
   <select id="reportType" class="rpt-input" onchange="onReportTypeChange()">
     <option value="all">All Orders</option>
@@ -706,6 +706,15 @@
     <option value="client">Client-wise</option>
     {% endif %}
   </select>
+  {% if is_admin %}
+  <div id="reportFormatWrap">
+    <label class="rpt-label">Format</label>
+    <select id="reportFormat" class="rpt-input">
+      <option value="xlsx">Excel (.xlsx)</option>
+      <option value="xml">Tally XML (import file)</option>
+    </select>
+  </div>
+  {% endif %}
   <div id="reportCityWrap">
     <label class="rpt-label">City</label>
     <select id="reportCity" class="rpt-input">
@@ -1006,6 +1015,13 @@ function onReportTypeChange() {
   const hideDates = val === "today";
   document.getElementById("reportDateRange").classList.toggle("hidden", hideDates);
   document.getElementById("reportCityWrap").classList.toggle("hidden", val === "sample");
+  // Tally XML covers the orders report only (all or today's), and only for admins.
+  const fmtWrap = document.getElementById("reportFormatWrap");
+  if (fmtWrap) {
+    const xmlOk = val === "all" || val === "today";
+    fmtWrap.classList.toggle("hidden", !xmlOk);
+    if (!xmlOk) document.getElementById("reportFormat").value = "xlsx";
+  }
 }
 function downloadReport() {
   const type = document.getElementById("reportType").value;
@@ -1019,7 +1035,8 @@ function downloadReport() {
     closeReportModal();
     return;
   }
-  const params = new URLSearchParams({type: type === "today" ? "all" : type});
+  const wantXml = !!document.getElementById("reportFormat") && document.getElementById("reportFormat").value === "xml";
+  const params = new URLSearchParams(wantXml ? {} : {type: type === "today" ? "all" : type});
   if (type === "today") {
     const today = new Date().toISOString().slice(0, 10);
     params.set("from", today);
@@ -1029,7 +1046,7 @@ function downloadReport() {
     params.set("to", document.getElementById("reportTo").value);
   }
   if (city) params.set("city", city);
-  window.location = `/api/dashboard/export?${params.toString()}`;
+  window.location = `${wantXml ? "/api/dashboard/export-tally-xml" : "/api/dashboard/export"}?${params.toString()}`;
   closeReportModal();
 }
 

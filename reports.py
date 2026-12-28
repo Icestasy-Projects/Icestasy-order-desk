@@ -234,6 +234,19 @@ def _write_summary_sheet(ws, orders: list, report_type: str, subtitle_text: str)
     ws.auto_filter.ref = f"A{header_row}:{last_col_letter}{header_row}"
 
 
+def tally_item_name(line: dict) -> str:
+    """The stock item name Tally knows a line by, e.g. "Amrood - Bulk"."""
+    name = line.get("flavour_name") or ""
+    name = name.replace("(FD)", "(Frozen Dessert)")
+    name = re.sub(r"\s*\((?!Frozen Dessert)[^)]*\)", "", name).strip()
+    fmt_name = line.get("format_name") or ""
+    if fmt_name == "4L Bulk":
+        fmt_name = "Bulk"
+    if fmt_name and fmt_name != "—":
+        name = f"{name} - {fmt_name}" if name else fmt_name
+    return name
+
+
 def _write_orders_sheet(ws, orders: list, subtitle_text: str):
     last_col_letter = get_column_letter(len(COLUMNS))
     _sheet_header(ws, "Icestasy Order Desk — Orders Report", subtitle_text, last_col_letter)
@@ -290,14 +303,7 @@ def _write_orders_sheet(ws, orders: list, subtitle_text: str):
                 igst_pct = Decimal("0")
             cgst_amt, sgst_amt, igst_amt = lt["cgst"], lt["sgst"], lt["igst"]
 
-            product_info = ln.get("flavour_name") or ""
-            product_info = product_info.replace("(FD)", "(Frozen Dessert)")
-            product_info = re.sub(r"\s*\((?!Frozen Dessert)[^)]*\)", "", product_info).strip()
-            fmt_name = ln.get("format_name") or ""
-            if fmt_name == "4L Bulk":
-                fmt_name = "Bulk"
-            if fmt_name and fmt_name != "—":
-                product_info = f"{product_info} - {fmt_name}" if product_info else fmt_name
+            product_info = tally_item_name(ln)
 
             values = [
                 voucher_type, order_id, order_date, client, consignee, product_info,
