@@ -127,3 +127,38 @@ def test_consignee_ledger_switch(monkeypatch):
     v = _vouchers(tally_xml.build_tally_xml([_order(1)], _party(1, consignee="Kembara Asian Kitchen"))[0])[0]
     assert v.findtext("BASICBUYERNAME") == "Baron & Co - Tilak's"
     assert v.findtext("CONSIGNEEMAILINGNAME") == "Kembara Asian Kitchen"
+
+
+def _locality_party(oid, locality, city="Delhi", state="Delhi"):
+    addr = {"line1": "N-19", "line2": "", "locality": locality, "city": city, "state": state, "pincode": "110001", "gstin": ""}
+    return {oid: {"order_no": f"DEL/26/12/{oid:04d}", "party_name": "Client", "party_gstin": "", "bill": addr, "ship": addr,
+                  "consignee_name": ""}}
+
+
+def test_a_neighbourhood_name_never_becomes_the_voucher_type():
+    # The order's own city is the address locality, which is not a city Tally has a company for.
+    order = _order(1, city="Connaught Place")
+    party = _locality_party(1, "Connaught Place")
+    assert tally_xml.tally_city(order, party[1]) == "Delhi"
+    v = _vouchers(tally_xml.build_tally_xml([order], party)[0])[0]
+    assert v.get("VCHTYPE") == "Icecream Sale - Rest of India" == v.findtext("VOUCHERTYPENAME")
+
+
+def test_neighbourhood_orders_land_in_their_citys_company_file():
+    orders = [_order(1, city="Connaught Place"), _order(2, city="Hyderabad")]
+    party = {**_locality_party(1, "Connaught Place"), **_party(2)}
+    files = tally_xml.build_tally_xml_files(orders, party, split_by_company=True, stamp="2026-12-24")
+    assert sorted(f[0].split("vouchers-")[1].rsplit("-", 3)[0] for f in files) == ["Delhi", "Hyderabad"]
+
+
+def test_unknown_city_uses_the_rest_of_india_voucher_type():
+    order = _order(1, city="Jaipur")
+    party = _locality_party(1, "C Scheme", city="Jaipur", state="Rajasthan")
+    assert tally_xml.tally_city(order, party[1]) == "Rest of India"
+    v = _vouchers(tally_xml.build_tally_xml([order], party)[0])[0]
+    assert v.get("VCHTYPE") == "Icecream Sale - Rest of India"
+
+
+def test_known_localities_still_resolve():
+    assert tally_xml.tally_city({"city": "Thane"}, {}) == "Mumbai"
+    assert tally_xml.tally_city({"city": "Pune"}, {}) == "Pune"

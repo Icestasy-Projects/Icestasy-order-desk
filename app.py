@@ -914,7 +914,7 @@ def api_dashboard_export_tally_xml():
     if session.get("role") != ADMIN_ROLE:
         return jsonify({"ok": False, "error": "Admin only"}), 403
     from reports import filter_orders_by_city, _in_range
-    from tally_xml import build_tally_xml_files
+    from tally_xml import build_tally_xml_files, tally_city
     from gst_calc import UnsupportedGstRate
     import io, zipfile
     date_from = request.args.get("from") or None
@@ -924,12 +924,15 @@ def api_dashboard_export_tally_xml():
                                    region=session.get("region", ""))
     if date_from or date_to:
         orders = [o for o in orders if _in_range(o.get("created_at", ""), date_from, date_to)]
-    orders = filter_orders_by_city(orders, city_filter)
+    # The city decides the Tally company and voucher type, so settle it from the address before filtering by city:
+    # an order's own city can be a neighbourhood name, which would put it in the wrong company or drop it.
+    party_by_order = fetch_tally_party_details([o["id"] for o in orders])
+    orders = filter_orders_by_city(
+        [{**o, "city": tally_city(o, party_by_order.get(o["id"], {}))} for o in orders], city_filter)
     order_ids = [o["id"] for o in orders]
     lines_by_order = fetch_report_order_lines(order_ids)
     for o in orders:
         o["lines"] = lines_by_order.get(o["id"], [])
-    party_by_order = fetch_tally_party_details(order_ids)
     stamp = date.today().isoformat()
     try:
         files = build_tally_xml_files(orders, party_by_order, split_by_company=not city_filter, stamp=stamp)

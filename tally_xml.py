@@ -18,10 +18,10 @@ from collections import defaultdict
 from decimal import Decimal
 
 from gst_calc import D, compute_order_tax, q2
-from order_engine import is_interstate_supply
+from order_engine import city_for_place, is_interstate_supply
 from order_status import BILLABLE
-from reports import (COMPANY_ORDER, TALLY_GODOWN, TALLY_VOUCHER_TYPE, _format_date, _report_city,
-                     _report_company, tally_item_name)
+from reports import (COMPANY_ORDER, TALLY_GODOWN, TALLY_VOUCHER_TYPE, _COMPANY_BY_CITY, _format_date,
+                     _report_city, _report_company, tally_item_name)
 
 # Ledger and master names as spelled in Tally (copied from a real invoice; check the double spaces).
 SALES_LEDGER = "Sales Gst  Local - 5%"
@@ -76,10 +76,35 @@ def _address_list(parent, tag, item_tag, addr: dict):
         _add(lst, item_tag, line)
 
 
+ROI = "Rest of India"
+
+
+def tally_city(order: dict, party: dict) -> str:
+    """The city that decides the Tally company, the voucher type and the godown: one of the cities Tally has a
+    company for (Mumbai, Pune, Bengaluru/Bangalore, Hyderabad, Delhi), else "Rest of India". An order's own "city"
+    can be a neighbourhood name (an address locality such as "Connaught Place") that is not a city at all, so a
+    value Tally does not know is never used as it is: the address's real city column is tried next."""
+    ship, bill = (party or {}).get("ship") or {}, (party or {}).get("bill") or {}
+    tried = [order.get("city"), city_for_place(ship.get("city")) if ship.get("city") else None,
+             city_for_place(ship.get("locality")) if ship.get("locality") else None,
+             city_for_place(bill.get("city")) if bill.get("city") else None]
+    for cand in tried:
+        if cand:
+            city = _report_city({"city": cand})
+            if city in _COMPANY_BY_CITY:
+                return city
+    return ROI
+
+
+def _with_tally_city(orders: list, party_by_order: dict) -> list:
+    """Copies of the orders whose "city" is a city Tally has a company for (see tally_city)."""
+    return [{**o, "city": tally_city(o, party_by_order.get(o.get("id"), {}))} for o in orders]
+
+
 def _voucher(msg, order: dict, party: dict, interstate: bool):
     lines = order.get("lines") or []
     tax = compute_order_tax(lines, interstate)
-    city = _report_city(order)
+    city = tally_city(order, party)
     vtype = TALLY_VOUCHER_TYPE.get(city, f"Icecream Sale - {city}")
     godown = XML_GODOWN.get(city, DEFAULT_GODOWN)
     date = _tally_date(order.get("created_at", ""))
@@ -179,6 +204,7 @@ def build_tally_xml(orders: list, party_by_order: dict) -> tuple:
     msg = _add(data, "TALLYMESSAGE")
     msg.set("xmlns:UDF", "TallyUDF")
     count = 0
+    orders = _with_tally_city(orders, party_by_order)
     for o in sorted(orders, key=lambda x: (x.get("created_at", ""), x.get("id", 0))):
         if o.get("status") not in BILLABLE or not (o.get("lines") or []):
             continue
@@ -194,7 +220,7 @@ def build_tally_xml(orders: list, party_by_order: dict) -> tuple:
 def build_tally_xml_files(orders: list, party_by_order: dict, split_by_company: bool, stamp: str) -> list:
     """[(filename, bytes, voucher_count)]: one file per Tally company, or one file when a single company was asked for."""
     groups = defaultdict(list)
-    for o in orders:
+    for o in _with_tally_city(orders, party_by_order):
         groups[_report_company(o) if split_by_company else ""].append(o)
     files = []
     for company in sorted(groups, key=lambda c: COMPANY_ORDER.index(c) if c in COMPANY_ORDER else 99):
