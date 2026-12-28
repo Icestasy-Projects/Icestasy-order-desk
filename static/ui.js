@@ -21,26 +21,30 @@
 
   /* ── Collapsible side navigation (desktop) ─────────────────────────── */
   try { if (localStorage.getItem("icestasy_nav") === "collapsed") root.classList.add("nav-collapsed"); } catch (_) {}
+  // The logo at the top of the side menu is the collapse / expand button (no separate button).
   function initNavToggle() {
     var bar = document.querySelector(".tab-bar");
-    if (!bar || bar.querySelector(".nav-toggle")) return;
+    var logo = bar && bar.querySelector(".side-brand");
+    if (!logo || logo.dataset.navToggle) return;
+    logo.dataset.navToggle = "1";
     bar.querySelectorAll(".tab-btn").forEach(function (b) { b.title = b.textContent.replace(/\s+/g, " ").trim(); });
-    var btn = document.createElement("button");
-    btn.type = "button"; btn.className = "nav-toggle";
-    btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg><span>Collapse</span>';
+    logo.setAttribute("role", "button");
+    logo.setAttribute("tabindex", "0");
     function sync() {
       var c = root.classList.contains("nav-collapsed");
-      btn.setAttribute("aria-label", c ? "Expand the menu" : "Collapse the menu");
-      btn.title = c ? "Expand the menu" : "Collapse the menu";
-      btn.setAttribute("aria-expanded", c ? "false" : "true");
+      logo.setAttribute("aria-label", c ? "Expand the menu" : "Collapse the menu");
+      logo.title = c ? "Expand the menu" : "Collapse the menu";
+      logo.setAttribute("aria-expanded", c ? "false" : "true");
     }
-    btn.addEventListener("click", function () {
+    function toggle(e) {
+      e.preventDefault();
       var c = root.classList.toggle("nav-collapsed");
       try { localStorage.setItem("icestasy_nav", c ? "collapsed" : "open"); } catch (_) {}
       sync();
-    });
+    }
+    logo.addEventListener("click", toggle);
+    logo.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") toggle(e); });
     sync();
-    bar.appendChild(btn);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initNavToggle); else initNavToggle();
 
