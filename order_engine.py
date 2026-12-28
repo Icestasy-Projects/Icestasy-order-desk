@@ -202,6 +202,31 @@ _CITY_TO_REGION_ROLE = {
 }
 
 
+# The location picker at the top of the dashboard: which client cities each choice covers.
+BU_CITIES = {
+    "mumbai": {"Mumbai", "Vasai-Virar", "Thane", "Navi Mumbai"},
+    "pune": {"Pune"},
+    "delhi": {"Delhi"},
+    "bengaluru": {"Bengaluru", "Bangalore"},
+    "hyderabad": {"Hyderabad"},
+}
+BU_REGION_NAME = {"mumbai": "Mumbai", "pune": "Pune", "delhi": "Delhi", "bengaluru": "Bengaluru",
+                  "hyderabad": "Hyderabad", "roi": "Rest of India"}
+
+
+def city_in_bu(city, bu) -> bool:
+    """True when a client city belongs to the chosen location. No choice (or "all") keeps everything;
+    "roi" is every city that is not one of the five own cities, including a blank one."""
+    if not bu or bu == "all":
+        return True
+    c = (city or "").strip()
+    if bu in BU_CITIES:
+        return c in BU_CITIES[bu]
+    if bu == "roi":
+        return not any(c in v for v in BU_CITIES.values())
+    return False
+
+
 def city_for_place(place: str) -> str:
     p = (place or "").strip().lower()
     return _PLACE_TO_CITY.get(p, (place or "").strip() or "—")
@@ -1593,7 +1618,7 @@ def flavour_sales_summary(user_id: int, role: str, region: str = "") -> dict:
     }
 
 
-def _mis_sales_range(start_date: str, end_date: str) -> dict:
+def _mis_sales_range(start_date: str, end_date: str, bu: str | None = None) -> dict:
     """Flavour-wise sales grouped by pack format for a date range (inclusive).
 
     Returns {start, end, bulks: {flavour: qty}, squares: {flavour: qty}}.
@@ -1603,11 +1628,12 @@ def _mis_sales_range(start_date: str, end_date: str) -> dict:
     ist_end = f"{end_date}T23:59:59.999+05:30"
     orders = (
         sb.schema("sales").from_("orders")
-        .select("id")
+        .select("id, clients(city)")
         .gte("created_at", ist_start)
         .lte("created_at", ist_end)
         .execute().data
     )
+    orders = [o for o in orders if city_in_bu((o.get("clients") or {}).get("city"), bu)]
     if not orders:
         return {"start": start_date, "end": end_date, "bulks": {}, "squares": {}}
 
@@ -1640,25 +1666,25 @@ def _mis_sales_range(start_date: str, end_date: str) -> dict:
     return {"start": start_date, "end": end_date, "bulks": bulks, "squares": squares}
 
 
-def mis_daily_sales(dt: str) -> dict:
+def mis_daily_sales(dt: str, bu: str | None = None) -> dict:
     """Flavour-wise daily sales grouped by pack format (4L Bulk / 12 Cups)."""
-    data = _mis_sales_range(dt, dt)
+    data = _mis_sales_range(dt, dt, bu)
     data["date"] = dt
     return data
 
 
-def mis_weekly_sales(dt: str) -> dict:
+def mis_weekly_sales(dt: str, bu: str | None = None) -> dict:
     """Flavour-wise weekly sales (Mon–Sat) for the week containing *dt*."""
     d = date.fromisoformat(dt)
     # Monday = 0 … Saturday = 5; week runs Mon–Sat
     mon = d - timedelta(days=d.weekday())
     sat = mon + timedelta(days=5)
-    data = _mis_sales_range(mon.isoformat(), sat.isoformat())
+    data = _mis_sales_range(mon.isoformat(), sat.isoformat(), bu)
     data["label"] = f"{mon.strftime('%d %b')} – {sat.strftime('%d %b %Y')}"
     return data
 
 
-def mis_monthly_sales(dt: str) -> dict:
+def mis_monthly_sales(dt: str, bu: str | None = None) -> dict:
     """Flavour-wise monthly sales for the month containing *dt*."""
     d = date.fromisoformat(dt)
     first = d.replace(day=1)
@@ -1667,7 +1693,7 @@ def mis_monthly_sales(dt: str) -> dict:
         last = d.replace(day=31)
     else:
         last = (first.replace(month=d.month + 1) - timedelta(days=1))
-    data = _mis_sales_range(first.isoformat(), last.isoformat())
+    data = _mis_sales_range(first.isoformat(), last.isoformat(), bu)
     data["label"] = d.strftime("%B %Y")
     return data
 
@@ -3104,7 +3130,7 @@ def credit_note_context(order_id: int) -> dict:
 
 
 def list_credit_notes_all(from_date: str | None = None, to_date: str | None = None,
-                          status: str | None = None, client_q: str | None = None) -> dict:
+                          status: str | None = None, client_q: str | None = None, bu: str | None = None) -> dict:
     """Every credit note with its order, client and who issued it, newest first, plus totals.
     to_date is inclusive (the Tally feed's is exclusive)."""
     sb = _sb()
@@ -3140,6 +3166,8 @@ def list_credit_notes_all(from_date: str | None = None, to_date: str | None = No
             "issued_by": (r.get("issuer") or {}).get("full_name", ""),
         }
         if needle and needle not in f"{row['client_name']} {row['order_no']} {row['cn_no']} {row['reason']}".lower():
+            continue
+        if not city_in_bu(row["city"], bu):
             continue
         notes.append(row)
     issued = [n for n in notes if n["status"] == "issued"]

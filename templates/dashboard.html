@@ -863,6 +863,31 @@ function selectBU(bu) {
   document.getElementById("buTrigger").classList.remove("open");
   ordersPage = 1;
   renderOrders();
+  _applyBUEverywhere();
+}
+// Same rule as the server's city_in_bu: a client city belongs to the chosen location. A blank city counts as ROI.
+function _cityInBU(city) {
+  if (selectedBU === "all") return true;
+  const c = (city || "").trim();
+  const set = _BU_CITIES[selectedBU];
+  if (set) return set.has(c);
+  if (selectedBU === "roi") return !Object.values(_BU_CITIES).some(s => s.has(c));
+  return false;
+}
+const _BU_TEAM_REGION = {mumbai: "Mumbai", pune: "Pune", delhi: "Delhi", bengaluru: "Bangalore", hyderabad: "Hyderabad", roi: "Rest of India"};
+function _buParam(prefix) { return selectedBU === "all" ? "" : `${prefix}bu=${selectedBU}`; }
+// Pages other than Orders keep their own data: re-draw whatever is already loaded, and re-fetch what the server filters.
+function _applyBUEverywhere() {
+  const page = _pageFromPath(location.pathname);
+  if (typeof clientsData !== "undefined" && clientsData.length && document.getElementById("clientsList")) renderClients();
+  if (page === "dues") renderDuesTable();
+  if (teamData.length && page === "team") renderTeam();
+  if (flavourSalesLines.length && page === "insights") renderInsights();
+  if (cityStockData.length && document.getElementById("cityStockBox")) renderCityStock();
+  if (stockRequestsData.length && document.getElementById("stockRequestsBox")) renderStockRequests();
+  if (page === "credit-notes") loadCnPage();
+  if (page === "mis") { if (_misView === "units") loadMisUnits(); else loadMIS(); }
+  else _misLoaded = false;
 }
 function _orderMatchesBU(o) {
   if (selectedBU === "all") return true;
@@ -1452,6 +1477,7 @@ function _cnParams() {
     const v = document.getElementById(id)?.value.trim();
     if (v) p.set(k, v);
   }
+  if (selectedBU !== "all") p.set("bu", selectedBU);
   return p.toString();
 }
 async function loadCnPage() {
@@ -1976,24 +2002,25 @@ function handleDuesSearchInput(val) {
 function renderDuesTable() {
   const box = document.getElementById("duesList");
   const totals = document.getElementById("duesTotals");
-  const sum = (f) => duesData.reduce((s, d) => s + f(d), 0);
+  const dues = duesData.filter(d => _cityInBU(d.city));
+  const sum = (f) => dues.reduce((s, d) => s + f(d), 0);
   if (totals) {
-    totals.innerHTML = duesData.length ? `
+    totals.innerHTML = dues.length ? `
       <div class="opt-muted" style="font-size:13px">
-        <b>${fmt(sum(d => d.balance))}</b> outstanding across ${duesData.length} ${duesData.length === 1 ? "client" : "clients"} ·
+        <b>${fmt(sum(d => d.balance))}</b> outstanding across ${dues.length} ${dues.length === 1 ? "client" : "clients"} ·
         <b>${fmt(sum(d => d.overdue))}</b> past their credit days ·
         <b>${fmt(sum(d => d.unconfirmed))}</b> collected, not yet confirmed in the bank
       </div>` : "";
   }
-  if (!duesData.length) {
-    box.innerHTML = `<div class="opt-muted">No clients have an outstanding balance</div>`;
+  if (!dues.length) {
+    box.innerHTML = `<div class="opt-muted">No clients${selectedBU === "all" ? "" : " in this location"} have an outstanding balance</div>`;
     return;
   }
   const q = duesSearchQuery;
-  const rows = q ? duesData.filter(d =>
+  const rows = q ? dues.filter(d =>
     d.business_name.toLowerCase().includes(q) ||
     (d.place || "").toLowerCase().includes(q) ||
-    (d.city || "").toLowerCase().includes(q)) : duesData;
+    (d.city || "").toLowerCase().includes(q)) : dues;
   if (!rows.length) {
     box.innerHTML = `<div class="opt-muted">No clients match "${escapeHtml(duesSearchQuery)}"</div>`;
     return;
@@ -2350,7 +2377,8 @@ function renderClients() {
     return;
   }
   const q = clientSearchQuery;
-  const byGst = clientGstFilter === "all" ? clientsData : clientsData.filter(c =>
+  const inBU = clientsData.filter(c => _cityInBU(c.city));
+  const byGst = clientGstFilter === "all" ? inBU : inBU.filter(c =>
     (c.gst_status === "registered" || c.gst_status === "unregistered" ? c.gst_status : "unknown") === clientGstFilter);
   const filtered = !q ? byGst : byGst.filter(c =>
     (c.business_name || "").toLowerCase().includes(q) ||
@@ -2759,7 +2787,8 @@ function renderTeam() {
   // Deactivated staff are kept for their order/payment history but clutter
   // the roster by default — hidden unless "Show inactive members" is checked.
   const showInactive = document.getElementById("showInactiveTeam")?.checked;
-  const visibleTeam = showInactive ? teamData : teamData.filter(t => t.is_active);
+  const inRegion = selectedBU === "all" ? teamData : teamData.filter(t => t.region === _BU_TEAM_REGION[selectedBU]);
+  const visibleTeam = showInactive ? inRegion : inRegion.filter(t => t.is_active);
   if (!visibleTeam.length) {
     box.innerHTML = `<div class="opt-muted">No active team members${inactiveCount ? ` — ${inactiveCount} inactive hidden` : ""}</div>`;
     return;
@@ -3024,13 +3053,15 @@ function applySort(items, sortState, getters) {
 function renderInsights() {
   const box = document.getElementById("insightsBox");
   const gapNote = document.getElementById("insightsGapNote");
-  gapNote.innerHTML = insightsGap.count
+  const bLines = flavourSalesLines.filter(l => _cityInBU(l.city));
+  const bTotals = flavourOrderTotals.filter(o => _cityInBU(o.city));
+  gapNote.innerHTML = insightsGap.count && selectedBU === "all"
     ? `Figures are pre-tax product revenue from recorded order line items. ` +
       `${insightsGap.count} order${insightsGap.count === 1 ? "" : "s"} (${fmt(insightsGap.value)}) ` +
       `${insightsGap.count === 1 ? "has" : "have"} no line-item detail on file and aren't included here — ` +
       `that's why this won't match the Overview's Total Value.`
     : `Figures are pre-tax product revenue from recorded order line items — Overview's Total Value includes GST on top of this.`;
-  if (!flavourSalesLines.length) {
+  if (!bLines.length) {
     box.innerHTML = `<div class="opt-muted">No sales data yet</div>`;
     return;
   }
@@ -3039,7 +3070,7 @@ function renderInsights() {
     : l => mmrCity(l.city);
 
   const groups = {};
-  flavourSalesLines.forEach(l => {
+  bLines.forEach(l => {
     const k = keyFn(l) || "—";
     (groups[k] = groups[k] || []).push(l);
   });
@@ -3048,7 +3079,7 @@ function renderInsights() {
   // (one entry per order, not per line) so they foot exactly to Overview's Total Value —
   // recomputing tax from a flat GST-rate assumption drifted from the real figures.
   const orderGroups = {};
-  flavourOrderTotals.forEach(o => {
+  bTotals.forEach(o => {
     const k = keyFn(o) || "—";
     (orderGroups[k] = orderGroups[k] || []).push(o);
   });
@@ -3243,12 +3274,13 @@ function cityStockTypeTableHtml(type, items) {
 
 function renderCityStock() {
   const box = document.getElementById("cityStockBox");
-  if (!cityStockData.length) {
+  const cityStock = cityStockData.filter(s => _cityInBU(s.city));
+  if (!cityStock.length) {
     box.innerHTML = `<div class="opt-muted">No dispatched stock recorded yet — use "Request Stock" to send stock to a city.</div>`;
     return;
   }
   const groups = {};
-  cityStockData.forEach(s => (groups[s.city] = groups[s.city] || []).push(s));
+  cityStock.forEach(s => (groups[s.city] = groups[s.city] || []).push(s));
   box.innerHTML = Object.entries(groups).map(([city, items]) => {
     const isOpen = expandedCityStockGroup === city;
     const totalAvailable = items.reduce((s, i) => s + i.available, 0);
@@ -3534,11 +3566,12 @@ function requestLineEditRow(reqId, line) {
 
 function renderStockRequests() {
   const box = document.getElementById("stockRequestsBox");
-  if (!stockRequestsData.length) {
+  const requests = stockRequestsData.filter(r => _cityInBU(r.city));
+  if (!requests.length) {
     box.innerHTML = `<div class="opt-muted">No stock requests yet</div>`;
     return;
   }
-  box.innerHTML = stockRequestsData.map(r => {
+  box.innerHTML = requests.map(r => {
     const isOpen = expandedStockRequest === r.id;
     const totalQty = r.lines.reduce((s, l) => s + (l.approved_qty !== null ? l.approved_qty : l.requested_qty), 0);
     let body = "";
@@ -3636,7 +3669,7 @@ async function loadMisUnits() {
   loading.classList.remove("hidden"); content.classList.add("hidden"); err.classList.add("hidden");
   let data;
   try {
-    data = await fetch(`/api/dashboard/mis-sales?date=${encodeURIComponent(dateEl.value)}`).then(r => r.json());
+    data = await fetch(`/api/dashboard/mis-sales?date=${encodeURIComponent(dateEl.value)}${_buParam("&")}`).then(r => r.json());
   } catch (e) { data = {ok: false, error: "Could not load the report. Check your connection."}; }
   loading.classList.add("hidden");
   if (!data.ok) { err.textContent = data.error || "Could not load the report"; err.classList.remove("hidden"); return; }
@@ -3741,7 +3774,7 @@ async function loadMIS() {
   empty.classList.add("hidden");
 
   try {
-    const resp = await fetch(`/api/dashboard/mis?date=${dt}&mode=${_misMode}`);
+    const resp = await fetch(`/api/dashboard/mis?date=${dt}&mode=${_misMode}${_buParam("&")}`);
     const data = await resp.json();
     _misLoaded = true;
 

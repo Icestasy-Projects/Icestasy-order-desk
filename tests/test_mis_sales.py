@@ -178,3 +178,18 @@ def test_sales_mis_reads_orders_lines_credit_notes_and_clients(monkeypatch):
     assert rep["total"]["mtd"] == 1100.0                                  # cancelled and November orders excluded
     head = mis_sales.sales_mis(DAY, "pune_head")
     assert [r["label"] for r in head["rows"]] == ["Pune Clients"] and head["total"]["mtd"] == 200.0
+
+
+def test_a_chosen_location_narrows_every_row_and_the_total():
+    orders = [_o(1, 1, 1000, "2026-12-03"), _o(2, 3, 400, "2026-12-03"), _o(3, 4, 50, "2026-12-03"), _o(4, 6, 70, "2026-12-03")]
+    rep = mis_sales.build_sales_mis(DAY, [dict(o) for o in orders], [], [], BU, None, "pune")
+    assert rep["scope"] == "Pune" and rep["total"]["mtd"] == 400.0
+    assert [r["label"] for r in rep["rows"]] == ["Pune Clients"]
+    rep = mis_sales.build_sales_mis(DAY, [dict(o) for o in orders], [], [], BU, None, "roi")
+    assert rep["scope"] == "Rest of India" and rep["total"]["mtd"] == 70.0
+
+
+def test_a_region_head_cannot_widen_their_view_with_the_location_picker():
+    orders = [_o(1, 1, 1000, "2026-12-03"), _o(2, 3, 400, "2026-12-03")]
+    rep = mis_sales.build_sales_mis(DAY, [dict(o) for o in orders], [], [], BU, "pune_head", "mumbai")
+    assert rep["scope"] == "Pune" and rep["total"]["mtd"] == 400.0

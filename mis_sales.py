@@ -74,13 +74,14 @@ def _bu_city(bu: str | None) -> str | None:
 
 
 def build_sales_mis(day: date, orders: list, lines: list, credit_notes: list,
-                    client_bu: dict, role: str | None = None) -> dict:
+                    client_bu: dict, role: str | None = None, bu: str | None = None) -> dict:
     """orders: {id, client_id, status, total_amount, created_at}; lines: {order_id, line_total,
     flavour, pack}; credit_notes: {client_id, amount, created_at}; client_bu: {client_id: bu|None}."""
     month_start = day.replace(day=1)
     wd_total = working_days(day.year, day.month)
     wd_elapsed = working_days(day.year, day.month, day.day)
-    head_city = HEAD_ROLE_TO_BU_CITY.get(role or "")
+    # A region head is always limited to their own city; anyone else can narrow to the location picked on the page.
+    head_city = HEAD_ROLE_TO_BU_CITY.get(role or "") or oe.BU_REGION_NAME.get(bu or "")
 
     def in_scope(client_id) -> bool:
         if head_city is None:
@@ -198,7 +199,7 @@ def _ist_bounds(start: date, end: date) -> tuple[str, str]:
     return f"{start.isoformat()}T00:00:00+05:30", f"{end.isoformat()}T23:59:59.999+05:30"
 
 
-def sales_mis(day: date, role: str | None = None) -> dict:
+def sales_mis(day: date, role: str | None = None, bu: str | None = None) -> dict:
     sb = oe._sb()
     month_start = day.replace(day=1)
     fetch_start = min(month_start, day - timedelta(days=TREND_DAYS - 1))
@@ -234,4 +235,4 @@ def sales_mis(day: date, role: str | None = None) -> dict:
         for c in (sb.schema("sales").from_("clients").select("id, business_unit")
                   .in_("id", client_ids[i:i + 600]).execute().data or []):
             client_bu[c["id"]] = c.get("business_unit")
-    return build_sales_mis(day, orders, lines, cns, client_bu, role)
+    return build_sales_mis(day, orders, lines, cns, client_bu, role, bu)
