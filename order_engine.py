@@ -1806,7 +1806,7 @@ def fetch_tally_party_details(order_ids: list) -> dict:
     client_ids = sorted({o["client_id"] for o in orders if o.get("client_id")})
     clients = {}
     for i in range(0, len(client_ids), CHUNK):
-        for c in (sb.schema("sales").from_("clients").select("id, business_name, gstin")
+        for c in (sb.schema("sales").from_("clients").select("id, business_name, tally_ledger_name, gstin")
                   .in_("id", client_ids[i:i + CHUNK]).execute().data or []):
             clients[c["id"]] = c
     addr_ids = sorted({a for o in orders for a in (o.get("billing_address_id"), o.get("shipping_address_id")) if a})
@@ -1823,7 +1823,7 @@ def fetch_tally_party_details(order_ids: list) -> dict:
         bill = addrs.get(o.get("billing_address_id")) or ship
         out[o["id"]] = {
             "order_no": o.get("order_no") or "",
-            "party_name": (client.get("business_name") or "").strip(),
+            "party_name": tally_party_name(client),
             "party_gstin": (client.get("gstin") or "").strip(),
             "bill": bill, "ship": ship,
             # The consignee typed on the order wins; the ship-to site's name is the fallback.
@@ -1884,7 +1884,7 @@ def list_clients(role: str | None = None, region: str = "") -> list:
     clients = _fetch_all_pages(lambda start, end: (
         sb.schema("sales").from_("clients")
         .select("id, business_name, client_type, primary_contact_name, primary_contact_phone, "
-                "gstin, fssai_no, gst_status, city, special_price, business_unit, business_unit_source, addresses(id, address_type, line1, line2, city, locality, state, pincode, gstin, is_default)")
+                "gstin, fssai_no, tally_ledger_name, gst_status, city, special_price, business_unit, business_unit_source, addresses(id, address_type, line1, line2, city, locality, state, pincode, gstin, is_default)")
         .eq("status", "active").order("business_name").order("id").range(start, end)
     ))
     # One grouped count in the database instead of downloading every order just to tally them.
@@ -2096,7 +2096,7 @@ def list_tally_sales(from_date: str | None = None, to_date: str | None = None) -
     order_ids = [o["id"] for o in orders]
 
     clients = {c["id"]: c for c in (
-        sb.schema("sales").from_("clients").select("id, business_name, gstin, fssai_no")
+        sb.schema("sales").from_("clients").select("id, business_name, tally_ledger_name, gstin, fssai_no")
         .in_("id", client_ids).execute().data if client_ids else [])}
     addrs = {a["id"]: a for a in (
         sb.schema("sales").from_("addresses").select("*").in_("id", addr_ids).execute().data
@@ -2170,7 +2170,7 @@ def list_tally_sales(from_date: str | None = None, to_date: str | None = None) -
         out.append({
             "invoiceNo": o["order_no"],
             "invoiceDate": _ist_date_str(o["created_at"]),
-            "partyName": client.get("business_name", ""),
+            "partyName": tally_party_name(client),
             "partyGstin": (billing_addr or {}).get("gstin") or client.get("gstin") or "",
             "fssaiNo": client.get("fssai_no") or "",
             "billingAddress": _tally_addr(billing_addr),
@@ -2204,6 +2204,12 @@ def delete_client(client_id: int) -> dict:
     return res.data[0]
 
 
+def tally_party_name(client: dict) -> str:
+    """The name Tally knows this client by: its Tally ledger name when one is set, else the business name.
+    Tally matches ledger names exactly, so a voucher or sheet row with any other spelling is rejected."""
+    return ((client.get("tally_ledger_name") or "").strip() or (client.get("business_name") or "").strip())
+
+
 @clears_clients_cache
 def update_client(client_id: int, data: dict) -> dict:
     sb = _sb()
@@ -2222,6 +2228,9 @@ def update_client(client_id: int, data: dict) -> dict:
         updates["gst_status"] = "registered" if gstin else "unregistered"
     if "fssai_no" in data:
         updates["fssai_no"] = (data.get("fssai_no") or "").strip() or None
+    if "tally_ledger_name" in data:
+        # Keep inner spaces exactly: Tally names can hold deliberate double spaces.
+        updates["tally_ledger_name"] = (data.get("tally_ledger_name") or "").strip() or None
     if "city" in data:
         updates["city"] = (data.get("city") or "").strip() or None
     if "special_price" in data:

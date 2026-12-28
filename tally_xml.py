@@ -27,7 +27,7 @@ from reports import (COMPANY_ORDER, TALLY_GODOWN, TALLY_VOUCHER_TYPE, _format_da
 SALES_LEDGER = "Sales Gst  Local - 5%"
 CGST_LEDGER = "CGST - Sale 5%"
 SGST_LEDGER = "SGST -  Sale 5%"
-IGST_LEDGER = "IGST - Sale 5%"          # not seen in a real voucher yet: confirm the spelling
+IGST_LEDGER = "IGST Sale  - 5%"          # two spaces, as listed in a real Tally company (IGST is switched off for now)
 ROUND_OFF_LEDGER = "Rounding Off"
 # True puts the consignee's name in the "Consignee (Ship to)" field. Tested in Tally: it shows there as a party name and
 # creates no ledger. False keeps the buyer's ledger in that field and sends the consignee only as mailing name and address.
