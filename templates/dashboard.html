@@ -386,6 +386,7 @@
         {% if is_admin %}
         <div class="page-actions">
           <button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>
+          <button type="button" class="btn-option btn-with-icon" onclick="openTallyMatch()">Tally invoices</button>
         </div>
         {% endif %}
       </section>
@@ -745,6 +746,23 @@
     Download
   </button>
   <button type="button" class="btn-ghost" style="width:100%;margin-top:6px" onclick="closeReportModal()">Cancel</button>
+</div>
+
+<div class="modal-backdrop" id="tmBackdrop" onclick="closeTallyMatch()"></div>
+<div class="modal-box" id="tmModal" style="width:min(760px, calc(100vw - 24px)); max-height:86vh; overflow:auto;">
+  <div class="modal-title">Tally invoices</div>
+  <div class="opt-muted">Tally's voucher number is the invoice number. Vouchers made from the Tally XML export are matched back to their orders by the order number in the narration. The Tally agent sends them on its own; you can also upload a Tally Day Book export (XML).</div>
+  <div id="tmReport" class="mt8"><span class="opt-muted">Loading…</span></div>
+  <div class="mt8" style="border-top:1px solid var(--border,#ddd);padding-top:8px">
+    <b>Upload a Tally export</b>
+    <input type="text" id="tmCompany" class="rpt-input mt8" placeholder="Tally company name, exactly as in Tally">
+    <input type="file" id="tmFile" accept=".xml" class="rpt-input mt8">
+    <div id="tmError" class="opt-error"></div>
+    <div id="tmPreview" class="mt8"></div>
+    <button type="button" class="btn-option btn-sm mt8" id="tmCheckBtn" onclick="uploadTallyMatch(false)">Check file</button>
+    <button type="button" class="btn-primary btn-sm mt8 hidden" id="tmSaveBtn" onclick="uploadTallyMatch(true)">Save matches</button>
+  </div>
+  <button type="button" class="btn-ghost" style="width:100%;margin-top:8px" onclick="closeTallyMatch()">Close</button>
 </div>
 
 <div class="modal-backdrop" id="ciBackdrop" onclick="closeClientImport()"></div>
@@ -1846,6 +1864,56 @@ const selectedClients = new Set();
 
 // ── Bulk client import (preview first, then import in batches) ─────────────
 let _ci = { rows: [], report: [], running: false, cancel: false };
+
+// ── Tally invoices: vouchers read back from Tally, matched to orders ─────────
+function openTallyMatch() {
+  document.getElementById("tmError").textContent = "";
+  document.getElementById("tmPreview").innerHTML = "";
+  document.getElementById("tmSaveBtn").classList.add("hidden");
+  document.getElementById("tmBackdrop").classList.add("open");
+  document.getElementById("tmModal").classList.add("open");
+  loadTallyReport();
+}
+function closeTallyMatch() {
+  document.getElementById("tmBackdrop").classList.remove("open");
+  document.getElementById("tmModal").classList.remove("open");
+}
+const _TM_LABEL = {matched: "Matched", amount_mismatch: "Amount differs", duplicate: "Second voucher for an order", unmatched: "No matching order", cancelled: "Cancelled in Tally"};
+async function loadTallyReport() {
+  const box = document.getElementById("tmReport");
+  try {
+    const r = await fetch("/api/tally/match-report").then(x => x.json());
+    if (!r.ok) { box.innerHTML = `<span class="opt-error">${escapeHtml(r.error || "Could not load.")}</span>`; return; }
+    const c = r.counts || {};
+    const pills = ["matched", "amount_mismatch", "duplicate", "unmatched", "cancelled"].filter(k => c[k])
+      .map(k => `<b>${c[k]}</b> ${_TM_LABEL[k].toLowerCase()}`).join(" · ");
+    const money = v => v == null ? "–" : "₹" + Number(v).toLocaleString("en-IN");
+    const probs = (r.vouchers || []).slice(0, 40).map(v =>
+      `<tr><td>${escapeHtml(v.voucher_no)}</td><td>${escapeHtml(v.voucher_date)}</td><td>${escapeHtml(v.party || "")}</td><td align="right">${money(v.amount)}</td><td align="right">${money(v.expected_amount)}</td><td>${escapeHtml(_TM_LABEL[v.status] || v.status)}</td></tr>`).join("");
+    const waiting = (r.orders_without_voucher || []).slice(0, 40).map(o =>
+      `<tr><td>${escapeHtml(o.order_no)}</td><td>${escapeHtml(String(o.created_at || "").slice(0, 10))}</td><td align="right">${money(o.total_amount)}</td></tr>`).join("");
+    box.innerHTML = `<div>${pills || "No Tally vouchers read yet."}</div>` +
+      (probs ? `<div class="mt8"><b>Needs a look</b></div><table style="width:100%;font-size:12.5px"><thead><tr><th align="left">Voucher</th><th align="left">Date</th><th align="left">Party</th><th align="right">Tally</th><th align="right">App</th><th align="left">Why</th></tr></thead><tbody>${probs}</tbody></table>` : "") +
+      (waiting ? `<div class="mt8"><b>Orders not in Tally yet</b> <span class="opt-muted">(pre-GST value)</span></div><table style="width:100%;font-size:12.5px"><thead><tr><th align="left">Order</th><th align="left">Date</th><th align="right">Taxable</th></tr></thead><tbody>${waiting}</tbody></table>` : "");
+  } catch (e) { box.innerHTML = '<span class="opt-error">Could not load the report.</span>'; }
+}
+async function uploadTallyMatch(commit) {
+  const err = document.getElementById("tmError"), pv = document.getElementById("tmPreview");
+  err.textContent = ""; pv.innerHTML = "";
+  const f = document.getElementById("tmFile").files[0], company = document.getElementById("tmCompany").value.trim();
+  if (!f || !company) { err.textContent = "Type the Tally company name and choose the export file."; return; }
+  const fd = new FormData(); fd.append("file", f); fd.append("company", company); fd.append("commit", commit ? "1" : "0");
+  document.getElementById("tmCheckBtn").disabled = true;
+  try {
+    const r = await fetch("/api/admin/tally/match-upload", {method: "POST", body: fd}).then(x => x.json());
+    if (!r.ok) { err.textContent = r.error || "Could not read the file."; return; }
+    const s = r.summary;
+    pv.innerHTML = `<div>${r.committed ? "Saved. " : ""}<b>${s.matched}</b> matched, <b>${s.amount_mismatch}</b> amount differs, <b>${s.duplicate}</b> second voucher for an order, <b>${s.unmatched}</b> no matching order, <b>${s.cancelled}</b> cancelled${s.skipped ? `, ${s.skipped} skipped (no number or date)` : ""}.</div>`;
+    document.getElementById("tmSaveBtn").classList.toggle("hidden", !!r.committed);
+    if (r.committed) loadTallyReport();
+  } catch (e) { err.textContent = "Could not upload the file."; }
+  finally { document.getElementById("tmCheckBtn").disabled = false; }
+}
 
 function openClientImport() {
   _ci = { rows: [], report: [], running: false, cancel: false };

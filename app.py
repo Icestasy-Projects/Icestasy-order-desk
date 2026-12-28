@@ -76,7 +76,7 @@ ROLE_LABELS_JSON = json.dumps(ROLE_LABELS)
 # tally_api_key_required below, not by the session-cookie gate every other
 # /api/ route goes through.
 TALLY_API_KEY = os.environ.get("TALLY_API_KEY")
-TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes"}
+TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes", "api_tally_vouchers"}
 
 
 @lru_cache(maxsize=1)
@@ -1663,6 +1663,63 @@ def api_tally_sales():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     return jsonify({"commercialSale": sales})
+
+
+TALLY_MAX_VOUCHERS = 2000
+TALLY_MAX_UPLOAD = 8 * 1024 * 1024
+
+
+@app.route("/api/tally/vouchers", methods=["POST"])
+@tally_api_key_required
+def api_tally_vouchers():
+    """The Tally agent sends the sales vouchers it read from Tally; each is matched to its order by the narration."""
+    from tally_sync import sync_vouchers
+    data = request.get_json(silent=True) or {}
+    rows = data.get("vouchers")
+    company = str(data.get("company") or "").strip()
+    if not company or not isinstance(rows, list) or len(rows) > TALLY_MAX_VOUCHERS:
+        return jsonify({"ok": False, "error": f"Send a company and up to {TALLY_MAX_VOUCHERS} vouchers"}), 400
+    try:
+        return jsonify(sync_vouchers([r for r in rows if isinstance(r, dict)], company, commit=True))
+    except Exception:
+        return jsonify({"ok": False, "error": "Could not save the vouchers"}), 500
+
+
+@app.route("/api/admin/tally/match-upload", methods=["POST"])
+def api_tally_match_upload():
+    """Admin: upload a Tally Day Book / voucher register XML export. Without commit=1 it only shows what would match."""
+    if session.get("role") != ADMIN_ROLE:
+        return jsonify({"ok": False, "error": "Admin only"}), 403
+    from tally_agent.tally_register import parse_register_xml
+    from tally_sync import sync_vouchers
+    f = request.files.get("file")
+    company = (request.form.get("company") or "").strip()
+    if not f or not company:
+        return jsonify({"ok": False, "error": "Choose the Tally export file and type the company name as it is in Tally"}), 400
+    raw = f.read(TALLY_MAX_UPLOAD + 1)
+    if len(raw) > TALLY_MAX_UPLOAD:
+        return jsonify({"ok": False, "error": "File too large"}), 413
+    try:
+        rows = [r for r in parse_register_xml(raw) if r["narration"].lower().startswith("order desk")]
+    except Exception:
+        return jsonify({"ok": False, "error": "That is not a Tally voucher export (XML)"}), 400
+    if not rows:
+        return jsonify({"ok": False, "error": "No vouchers made from Order Desk were found in that file"}), 400
+    try:
+        return jsonify(sync_vouchers([{**r, "amount": str(r["amount"]) if r["amount"] is not None else None} for r in rows],
+                                     company, commit=request.form.get("commit") == "1"))
+    except Exception:
+        return jsonify({"ok": False, "error": "Could not match the vouchers"}), 500
+
+
+@app.route("/api/tally/match-report")
+@broad_view_required
+def api_tally_match_report():
+    from tally_sync import match_report
+    try:
+        return jsonify(match_report(company=request.args.get("company") or None))
+    except Exception:
+        return jsonify({"ok": False, "error": "Could not load the Tally match report"}), 500
 
 
 if __name__ == "__main__":
