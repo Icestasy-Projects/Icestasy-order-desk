@@ -232,6 +232,16 @@ def city_for_place(place: str) -> str:
     return _PLACE_TO_CITY.get(p, (place or "").strip() or "—")
 
 
+def address_place(addr: dict) -> str | None:
+    """The place to turn into a city for an address row. An address locality is only used when it is a place we know
+    (e.g. "Bandra West" or "Kondapur"); a neighbourhood we do not know (e.g. "Connaught Place") would be read as a city
+    of its own and send the order to Rest of India, so then the address's real city column is used."""
+    loc = (addr.get("locality") or "").strip()
+    if loc and loc.lower() in _PLACE_TO_CITY:
+        return loc
+    return (addr.get("city") or "").strip() or loc or None
+
+
 def _region_role_for_city(place: str) -> str:
     return _CITY_TO_REGION_ROLE.get(city_for_place(place), "roi_head")
 
@@ -830,7 +840,7 @@ def _order_region_role(sb, order: dict) -> str:
         addr = (sb.schema("sales").from_("addresses").select("city,locality")
                 .eq("id", order["shipping_address_id"]).limit(1).execute().data)
         if addr:
-            place = addr[0].get("locality") or addr[0].get("city")
+            place = address_place(addr[0])
     return _region_role_for_city(place or _city_from_order_no(order.get("order_no")))
 
 
@@ -1111,7 +1121,7 @@ def create_order(client_id, payment_mode, lines, user_id, billing_address_id=Non
     if shipping_address_id:
         addr = sb.schema("sales").from_("addresses").select("city,locality,consignee_name,client_id").eq("id", shipping_address_id).limit(1).execute()
         if addr.data:
-            place = addr.data[0].get("locality") or addr.data[0].get("city")
+            place = address_place(addr.data[0])
             # Ship-to model: the chosen site decides the consignee unless one was typed explicitly.
             # Only sites that belong to this billing client count.
             if not (consignee_name or "").strip() and addr.data[0].get("client_id") == client_id:
@@ -1294,7 +1304,7 @@ def update_order(order_id: int, lines: list, user_id: int,
     if existing.get("shipping_address_id"):
         addr = sb.schema("sales").from_("addresses").select("city,locality").eq("id", existing["shipping_address_id"]).limit(1).execute()
         if addr.data:
-            place = addr.data[0].get("locality") or addr.data[0].get("city")
+            place = address_place(addr.data[0])
     if not place:
         client_row = sb.schema("sales").from_("clients").select("city").eq("id", existing["client_id"]).limit(1).execute()
         if client_row.data:
@@ -1384,6 +1394,9 @@ def list_dashboard_orders(user_id: int, role: str, region: str = "") -> list:
     for r in rows:
         place = r.get("place", "—")
         city = city_for_place(place) if place != "—" else _city_from_order_no(r["order_no"])
+        # An unknown neighbourhood in `place` is not a city: use the address's real city column instead.
+        if city not in _CITY_TO_REGION_ROLE and r.get("addr_city"):
+            city = city_for_place(r["addr_city"])
         out.append({
             "id": r["id"], "order_no": r["order_no"], "status": r["status"],
             "total_amount": float(r["total_amount"]), "created_at": r["created_at"],
@@ -1547,7 +1560,7 @@ def flavour_sales_summary(user_id: int, role: str, region: str = "") -> dict:
 
     def _addr_place(o):
         addr = addrs.get(o.get("shipping_address_id")) or _client_fallback.get(o.get("client_id")) or {}
-        return addr.get("locality") or addr.get("city")
+        return address_place(addr)
 
     if role in REGION_HEAD_ROLES:
         orders = [o for o in orders if _region_role_for_city(
@@ -1938,7 +1951,7 @@ _DUES_ORDER_STATUSES = BILLABLE
 def _client_region_role(c: dict) -> str:
     addrs = c.get("addresses") or []
     addr = next((a for a in addrs if a.get("is_default")), addrs[0] if addrs else None) or {}
-    place = (c.get("city") or "").strip() or addr.get("locality") or addr.get("city")
+    place = (c.get("city") or "").strip() or address_place(addr)
     return _region_role_for_city(place)
 
 
@@ -2722,7 +2735,7 @@ def city_stock_summary() -> list:
             if not o:
                 continue
             addr = addrs.get(o.get("shipping_address_id")) or _stk_fallback.get(o.get("client_id")) or {}
-            place = addr.get("locality") or addr.get("city")
+            place = address_place(addr)
             city = city_for_stock_request(place)
             key = (city, l["sku_id"])
             used[key] = used.get(key, 0.0) + float(l["quantity"])
