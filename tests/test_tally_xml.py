@@ -70,6 +70,7 @@ def test_inventory_lines_name_godown_and_sales_ledger():
     assert inv[0].findtext("RATE") == "1399.00/Nos"
     assert inv[0].findtext("BILLEDQTY").strip() == "3 Nos"
     assert inv[0].findtext("BATCHALLOCATIONS.LIST/GODOWNNAME") == "Main Location"
+    assert inv[0].findtext("BATCHALLOCATIONS.LIST/BATCHNAME") == "00"   # live stock is in batch 00, not Primary Batch
     assert inv[0].findtext("ACCOUNTINGALLOCATIONS.LIST/LEDGERNAME") == tally_xml.SALES_LEDGER
 
 

@@ -33,7 +33,7 @@ ROUND_OFF_LEDGER = "Rounding Off"
 # creates no ledger. False keeps the buyer's ledger in that field and sends the consignee only as mailing name and address.
 CONSIGNEE_AS_LEDGER = True
 UNIT = "Nos"
-BATCH = "Primary Batch"
+BATCH = "00"                            # the batch all live stock sits in; "Primary Batch" is a different, empty one
 DEFAULT_GODOWN = "Main Location"        # Tally's own default godown, present in every company
 
 # Godown per city. Mumbai and Pune follow the existing sheet; the other companies use Tally's default.
