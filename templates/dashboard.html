@@ -1981,7 +1981,7 @@ function renderDuesTable() {
     totals.innerHTML = duesData.length ? `
       <div class="opt-muted" style="font-size:13px">
         <b>${fmt(sum(d => d.balance))}</b> outstanding across ${duesData.length} ${duesData.length === 1 ? "client" : "clients"} ·
-        <b>${fmt(sum(d => d.overdue))}</b> older than 15 days ·
+        <b>${fmt(sum(d => d.overdue))}</b> past their credit days ·
         <b>${fmt(sum(d => d.unconfirmed))}</b> collected, not yet confirmed in the bank
       </div>` : "";
   }
@@ -2002,10 +2002,10 @@ function renderDuesTable() {
   box.innerHTML = `
     <div style="overflow-x:auto">
       <table class="summary-table">
-        <thead><tr><th>Client</th><th>Locality</th><th>Last paid</th><th class="num">0–15 days</th><th class="num">16–30</th><th class="num">31–60</th><th class="num">61+</th><th class="num">Balance</th></tr></thead>
+        <thead><tr><th>Client</th><th>Locality</th><th>Last paid</th><th class="num">0–15 days</th><th class="num">16–30</th><th class="num">31–60</th><th class="num">61+</th><th class="num">Overdue</th><th class="num">Balance</th></tr></thead>
         <tbody>${rows.map(d => {
           const isOpen = expandedDueClientId === d.id;
-          const body = isOpen ? `<tr><td colspan="8">${duesDetailHtml(d.id)}</td></tr>` : "";
+          const body = isOpen ? `<tr><td colspan="9">${duesDetailHtml(d.id)}</td></tr>` : "";
           return `
           <tr onclick="toggleDueDetail(${d.id})" style="cursor:pointer">
             <td>${isOpen ? "▾" : "▸"} ${escapeHtml(d.business_name ?? "")}${d.primary_contact_phone ? `<br><span class="opt-sub">${escapeHtml(d.primary_contact_phone)}</span>` : ""}</td>
@@ -2013,6 +2013,7 @@ function renderDuesTable() {
             <td>${fmtDay(d.last_payment_date)}</td>
             <td class="num">${cell(d.ageing["0-15"])}</td><td class="num">${cell(d.ageing["16-30"])}</td>
             <td class="num">${cell(d.ageing["31-60"])}</td><td class="num">${cell(d.ageing["61+"])}</td>
+            <td class="num">${cell(d.overdue)}</td>
             <td class="num"><span class="badge badge-red">${fmt(d.balance)}</span></td>
           </tr>${body}`;
         }).join("")}</tbody>
@@ -2033,9 +2034,10 @@ function duesDetailHtml(clientId) {
   const open = d.invoices.filter(i => i.outstanding > 0.005);
   const invoices = open.length ? `
     <table class="summary-table mt8">
-      <thead><tr><th>Invoice</th><th>Date</th><th class="num">Age</th><th class="num">Invoice value</th><th class="num">Outstanding</th></tr></thead>
+      <thead><tr><th>Invoice</th><th>Date</th><th class="num">Age</th><th>Due on</th><th class="num">Invoice value</th><th class="num">Outstanding</th></tr></thead>
       <tbody>${open.map(i => `
         <tr><td>${escapeHtml(i.order_no)}</td><td>${fmtDay(i.date)}</td><td class="num">${i.age_days == null ? "—" : i.age_days + " d"}</td>
+        <td>${i.due_on ? fmtDay(i.due_on) : "On opening"}${i.overdue ? ` <span class="badge badge-red">Overdue</span>` : ""}</td>
         <td class="num">${fmt(i.total)}</td><td class="num">${fmt(i.outstanding)}</td></tr>`).join("")}</tbody>
     </table>` : `<div class="opt-muted mt8">Nothing outstanding${d.advance ? ` — client is ${fmt(d.advance)} in advance` : ""}.</div>`;
   const receipts = d.receipts.length ? `
