@@ -29,9 +29,9 @@ CGST_LEDGER = "CGST - Sale 5%"
 SGST_LEDGER = "SGST -  Sale 5%"
 IGST_LEDGER = "IGST - Sale 5%"          # not seen in a real voucher yet: confirm the spelling
 ROUND_OFF_LEDGER = "Rounding Off"
-# True puts the consignee's name in the "Consignee (Ship to)" ledger field, but Tally then creates a ledger for any
-# name it does not know (seen in the test import). Keep False unless every consignee is already a ledger.
-CONSIGNEE_AS_LEDGER = False
+# True puts the consignee's name in the "Consignee (Ship to)" field. Tested in Tally: it shows there as a party name and
+# creates no ledger. False keeps the buyer's ledger in that field and sends the consignee only as mailing name and address.
+CONSIGNEE_AS_LEDGER = True
 UNIT = "Nos"
 BATCH = "Primary Batch"
 DEFAULT_GODOWN = "Main Location"        # Tally's own default godown, present in every company
@@ -112,9 +112,8 @@ def _voucher(msg, order: dict, party: dict, interstate: bool):
     _address_list(v, "ADDRESS.LIST", "ADDRESS", bill)
     # Consignee (ship-to). In Tally's voucher XML the Consignee Details screen is filled from BASICBUYERNAME and
     # BASICBUYERADDRESS.LIST (so these carry the ship-to, not the bill-to), plus the CONSIGNEE* fields.
-    # BASICBUYERNAME is the ledger Tally lists as "Consignee (Ship to)". Giving it a name that is not already a ledger
-    # made the first test import create one, so by default it stays the buyer's ledger and the consignee's name
-    # travels as the mailing name (what the invoice prints) with its own address.
+    # BASICBUYERNAME is what Tally lists as "Consignee (Ship to)". A name that is not a ledger is kept on the voucher
+    # as a party name only: the test import created no ledger (checked in Tally), same as typing it by hand.
     _add(v, "BASICBUYERNAME", consignee if CONSIGNEE_AS_LEDGER else buyer)
     _add(v, "CONSIGNEEMAILINGNAME", consignee)
     _add(v, "CONSIGNEESTATENAME", ship_state)

@@ -80,7 +80,7 @@ def test_consignee_is_separate_and_defaults_to_billing():
     assert diff.findtext("PARTYLEDGERNAME") == "Baron & Co - Tilak's"
     assert diff.findtext("CONSIGNEEMAILINGNAME") == "Kembara Asian Kitchen"
     # Tally reads the Consignee Details screen from BASICBUYERNAME / BASICBUYERADDRESS.LIST
-    assert diff.findtext("BASICBUYERNAME") == "Baron & Co - Tilak's"      # never an unknown name: Tally would create a ledger
+    assert diff.findtext("BASICBUYERNAME") == "Kembara Asian Kitchen"     # shows as Consignee (Ship to); no ledger is created
     assert diff.findtext("PARTYMAILINGNAME") == "Baron & Co - Tilak's"
     assert diff.findtext("BASICBUYERADDRESS.LIST/BASICBUYERADDRESS") == "1-65/K/111, Kakateeya Hills"
     assert diff.find("CONSIGNEEADDRESS.LIST") is None
@@ -122,6 +122,7 @@ def test_refuses_non_5_percent():
 
 
 def test_consignee_ledger_switch(monkeypatch):
-    monkeypatch.setattr(tally_xml, "CONSIGNEE_AS_LEDGER", True)
+    monkeypatch.setattr(tally_xml, "CONSIGNEE_AS_LEDGER", False)
     v = _vouchers(tally_xml.build_tally_xml([_order(1)], _party(1, consignee="Kembara Asian Kitchen"))[0])[0]
-    assert v.findtext("BASICBUYERNAME") == "Kembara Asian Kitchen"
+    assert v.findtext("BASICBUYERNAME") == "Baron & Co - Tilak's"
+    assert v.findtext("CONSIGNEEMAILINGNAME") == "Kembara Asian Kitchen"
