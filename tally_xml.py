@@ -96,9 +96,10 @@ def _voucher(msg, order: dict, party: dict, interstate: bool):
     _add(v, "PERSISTEDVIEW", "Invoice Voucher View")
     _add(v, "ISINVOICE", "Yes")
     _add(v, "NARRATION", f"Order Desk {party.get('order_no') or order.get('order_no') or ''} (id {order.get('id')})".strip())
+    # Bill-to party: the ledger, its mailing name, GSTIN, state and address.
     _add(v, "PARTYLEDGERNAME", buyer)
+    _add(v, "PARTYNAME", buyer)
     _add(v, "BASICBASEPARTYNAME", buyer)
-    _add(v, "BASICBUYERNAME", buyer)
     _add(v, "PARTYMAILINGNAME", buyer)
     if buyer_gstin:
         _add(v, "PARTYGSTIN", buyer_gstin)
@@ -106,16 +107,17 @@ def _voucher(msg, order: dict, party: dict, interstate: bool):
     _add(v, "STATENAME", _clean(bill.get("state")) or ship_state)
     _add(v, "COUNTRYOFRESIDENCE", "India")
     _address_list(v, "ADDRESS.LIST", "ADDRESS", bill)
-    _address_list(v, "BASICBUYERADDRESS.LIST", "BASICBUYERADDRESS", bill)
-    # Consignee (Ship to): its own name and address, separate from the billing party.
+    # Consignee (ship-to). In Tally's voucher XML the Consignee Details screen is filled from BASICBUYERNAME and
+    # BASICBUYERADDRESS.LIST (so these carry the ship-to, not the bill-to), plus the CONSIGNEE* fields.
+    _add(v, "BASICBUYERNAME", consignee)
     _add(v, "CONSIGNEEMAILINGNAME", consignee)
     _add(v, "CONSIGNEESTATENAME", ship_state)
     _add(v, "CONSIGNEECOUNTRYNAME", "India")
     if consignee_gstin:
         _add(v, "CONSIGNEEGSTIN", consignee_gstin)
     if _clean(ship.get("pincode")):
-        _add(v, "CONSIGNEEPINNUMBER", _clean(ship.get("pincode")))
-    _address_list(v, "CONSIGNEEADDRESS.LIST", "CONSIGNEEADDRESS", ship)
+        _add(v, "CONSIGNEEPINCODE", _clean(ship.get("pincode")))
+    _address_list(v, "BASICBUYERADDRESS.LIST", "BASICBUYERADDRESS", ship)
 
     # Party owes the grand total (debit, negative); sales, tax and round-off are credits.
     pe = _add(v, "LEDGERENTRIES.LIST")

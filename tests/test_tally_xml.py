@@ -79,9 +79,14 @@ def test_consignee_is_separate_and_defaults_to_billing():
     diff = _vouchers(tally_xml.build_tally_xml([_order(1)], _party(1, consignee="Kembara Asian Kitchen"))[0])[0]
     assert diff.findtext("PARTYLEDGERNAME") == "Baron & Co - Tilak's"
     assert diff.findtext("CONSIGNEEMAILINGNAME") == "Kembara Asian Kitchen"
+    # Tally reads the Consignee Details screen from BASICBUYERNAME / BASICBUYERADDRESS.LIST
+    assert diff.findtext("BASICBUYERNAME") == "Kembara Asian Kitchen"
+    assert diff.findtext("PARTYMAILINGNAME") == "Baron & Co - Tilak's"
+    assert diff.findtext("BASICBUYERADDRESS.LIST/BASICBUYERADDRESS") == "1-65/K/111, Kakateeya Hills"
+    assert diff.find("CONSIGNEEADDRESS.LIST") is None
     assert diff.findtext("CONSIGNEEGSTIN") is None          # does not borrow the buyer's GSTIN
     assert same.findtext("CONSIGNEEGSTIN") == "36AASFB4027C1ZN"
-    assert diff.findtext("CONSIGNEEPINNUMBER") == "500081"
+    assert diff.findtext("CONSIGNEEPINCODE") == "500081"
 
 
 def test_special_characters_and_control_characters_are_safe():
