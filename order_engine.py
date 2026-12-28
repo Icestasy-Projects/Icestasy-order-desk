@@ -116,6 +116,7 @@ ROLE_LABELS = {
     "admin": "Admin",
     "salesperson": "Sales Team Member",
     "accounts": "Accountant",
+    "manager": "Sales Admin",
     **{role: f"{label} Head" for role, label in REGION_HEAD_ROLES.items()},
 }
 PRICE_REGIONS = ["mumbai", "pune", "hyderabad", "bangalore", "delhi", "roi"]
@@ -2286,7 +2287,7 @@ def update_address(address_id: int, data: dict) -> dict:
     return res.data[0]
 
 
-VALID_STAFF_ROLES = {"salesperson", "accounts", "admin", *REGION_HEAD_ROLES}
+VALID_STAFF_ROLES = {"salesperson", "accounts", "manager", "admin", *REGION_HEAD_ROLES}
 VALID_REGIONS = set(REGION_HEAD_ROLES.values())
 
 

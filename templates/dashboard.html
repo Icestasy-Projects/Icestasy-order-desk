@@ -290,10 +290,12 @@
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>
         Orders
       </button>
+      {% if not view_only %}
       <a class="tab-btn tab-new" href="/new-order">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
         New order
       </a>
+      {% endif %}
       {% if is_admin or can_manage_clients %}
       <button class="tab-btn" id="page-tab-clients" onclick="switchPage('clients', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></svg>
@@ -447,7 +449,7 @@
         <div><h1 class="page-title">Team</h1></div>
         {% if is_admin %}
         <div class="page-actions">
-          <button id="addTeamBtn" type="button" class="btn-option btn-with-icon" onclick="showAddTeamForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add sales person</button>
+          <button id="addTeamBtn" type="button" class="btn-option btn-with-icon{% if view_only %} hidden{% endif %}" onclick="showAddTeamForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add sales person</button>
         </div>
         {% endif %}
       </section>
@@ -799,6 +801,8 @@ function icon(name, cls) {
 const IS_ADMIN = {{ "true" if is_admin else "false" }};
 // Only an admin or an accountant may add, edit, move or delete clients; everyone else sees the list only.
 const CAN_MANAGE_CLIENTS = {{ "true" if can_manage_clients else "false" }};
+// Sales Admin: sees every region, changes nothing. The server refuses every write for this role as well.
+const VIEW_ONLY = {{ "true" if view_only else "false" }};
 const CAN_CONFIRM = {{ "true" if role == "admin" else "false" }};   // only an admin confirms or bounces a payment
 const IS_SUPER_ADMIN = {{ "true" if role == "admin" else "false" }};
 const IS_STRICT_ADMIN = {{ "true" if role == 'admin' else "false" }};
@@ -1546,13 +1550,13 @@ function orderRow(o) {
   const isNotPaid = (o.payment_status !== "received");
   const initialActions = "";
   const holdAction = "";
-  const payAction = (IS_ADMIN && isApproved && isNotPaid && o.payment_mode !== "advance")
+  const payAction = (IS_ADMIN && !VIEW_ONLY && isApproved && isNotPaid && o.payment_mode !== "advance")
     ? `<button class="btn-option btn-sm" onclick="markPaid(${o.id})">Mark Paid</button>` : "";
-  const completeAction = (IS_ADMIN && isApproved)
+  const completeAction = (IS_ADMIN && !VIEW_ONLY && isApproved)
     ? `<button class="btn-option btn-sm" onclick="markCompleted(${o.id})">${icon("check-check")} Mark Completed</button>` : "";
   // A completed order is a delivered, invoiced sale: no editing. A later discount is a credit note.
   const isCompleted = COMPLETED_STATUSES.has(o.status);
-  const canEdit = IS_ADMIN && !o.is_sample && o.status !== "cancelled" && o.status !== "rejected" && !isCompleted;
+  const canEdit = IS_ADMIN && !VIEW_ONLY && !o.is_sample && o.status !== "cancelled" && o.status !== "rejected" && !isCompleted;
   const canCredit = IS_SUPER_ADMIN && !o.is_sample && isCompleted;
   const editAction = canEdit
     ? `<button class="btn-edit-order" onclick="openEditOrder(${o.id}, event)" title="Edit order">${icon("pencil")}</button>`
@@ -2049,6 +2053,7 @@ function duesDetailHtml(clientId) {
       ${invoices}
       <div class="step-label mt16" style="font-size:13px">Payments</div>
       ${receipts}
+      ${VIEW_ONLY ? "" : `
       <div class="step-label mt16" style="font-size:13px">Record a payment</div>
       <div id="payForm-${clientId}" class="mt8" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
         <label class="opt-sub">Amount received (₹) *<input id="payAmt-${clientId}" class="search-input" type="number" step="0.01" min="0" inputmode="decimal"></label>
@@ -2060,6 +2065,7 @@ function duesDetailHtml(clientId) {
       </div>
       <div id="payErr-${clientId}" class="opt-error hidden mt8"></div>
       <button class="btn-primary mt8" style="width:auto;padding:8px 18px" onclick="saveReceipt(${clientId}, this)">Save payment</button>
+      `}
     </div>`;
 }
 
@@ -2729,7 +2735,7 @@ function teamMemberRow(t) {
       </div>
       <div class="person-row-right">
         <span class="badge ${roleBadgeClass(t.role)}">${ROLE_LABELS[t.role] || t.role}</span>
-        ${IS_ADMIN ? `<button class="btn-ghost" onclick="showEditTeamForm(${t.id})">Edit</button>` : ""}
+        ${IS_ADMIN && !VIEW_ONLY ? `<button class="btn-ghost" onclick="showEditTeamForm(${t.id})">Edit</button>` : ""}
       </div>
     </div>`;
 }
@@ -3535,7 +3541,7 @@ function renderStockRequests() {
     const totalQty = r.lines.reduce((s, l) => s + (l.approved_qty !== null ? l.approved_qty : l.requested_qty), 0);
     let body = "";
     if (isOpen) {
-      const canApprove = IS_ADMIN && r.status === "pending";
+      const canApprove = IS_ADMIN && !VIEW_ONLY && r.status === "pending";
       body = canApprove ? `
         <table class="summary-table mt8">
           <thead><tr><th>SKU</th><th>Requested</th><th class="num">Approve Qty</th></tr></thead>
