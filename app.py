@@ -547,6 +547,49 @@ def api_payments_record(client_id):
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@app.route("/api/payments/opening-balances", methods=["GET"])
+@admin_required
+def api_opening_balances_status():
+    """The go-live day set so far, and how many clients carry an opening balance."""
+    if session.get("role") != ADMIN_ROLE:
+        return jsonify({"error": "Only an admin can see opening balances"}), 403
+    try:
+        rows = (payments_ledger._sb().schema("sales").from_("clients").select("opening_balance")
+                .neq("opening_balance", 0).execute().data or [])
+        as_on = payments_ledger.ledger_as_on()
+        return jsonify({"as_on": as_on.isoformat() if as_on else None,
+                        "clients_with_balance": len(rows),
+                        "total": float(sum(payments_ledger.D(r["opening_balance"]) for r in rows))})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/payments/opening-balances", methods=["POST"])
+@admin_required
+def api_opening_balances_save():
+    """Check or save Tally opening balances. Body: {as_on, rows:[{name|client_id, balance, side}], commit, zero_missing}.
+    Without commit it only reports what would change."""
+    if session.get("role") != ADMIN_ROLE:
+        return jsonify({"ok": False, "error": "Only an admin can set opening balances"}), 403
+    body = request.get_json(silent=True) or {}
+    rows = body.get("rows")
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        return jsonify({"ok": False, "error": "Send the balances as a list of rows"}), 400
+    try:
+        res = payments_ledger.apply_opening_balances(rows, body.get("as_on"), commit=bool(body.get("commit")),
+                                                     zero_missing=bool(body.get("zero_missing")))
+        if res["committed"]:
+            log_audit("opening_balances_set", actor_auth_id=session.get("auth_user_id"), actor_role=session.get("role"),
+                      entity="sales.clients", detail={"as_on": res["as_on"], "changed": len(res["changes"]),
+                                                      "failed": len(res["failed"])},
+                      ip=client_ip(request.headers, request.remote_addr))
+        return jsonify({"ok": True, **res})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route("/api/payments/receipts/<int:receipt_id>/confirm", methods=["POST"])
 @admin_required
 def api_payments_confirm(receipt_id):

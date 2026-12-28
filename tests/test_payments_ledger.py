@@ -66,3 +66,68 @@ def test_receipt_validation():
             pl.validate_receipt(good(**bad))
     pl.validate_receipt(good(mode="cash", reference=""))          # cash needs no reference
     assert pl.validate_receipt(good(bank_credit_date="2026-12-21"))["bank_credit_date"] == date(2026, 12, 21)
+
+
+# ── Opening balances, go-live day and overdue ────────────────────────────
+
+def test_invoices_before_the_go_live_day_are_inside_the_opening_balance():
+    invs = [inv(1, date(2026, 12, 1), 400), inv(2, date(2026, 12, 10), 300)]
+    r = pl.allocate_ledger(1000, invs, 0, 0, TODAY, as_on=date(2026, 12, 10))
+    assert [i["order_no"] for i in r["items"]] == ["Opening balance", "N2"]
+    assert r["balance"] == Dm("1300")
+
+
+def test_without_a_go_live_day_every_invoice_counts():
+    r = pl.allocate_ledger(0, [inv(1, date(2026, 12, 1), 400)], 0, 0, TODAY)
+    assert r["balance"] == Dm("400")
+
+
+def test_overdue_is_past_invoice_date_plus_credit_days():
+    invs = [inv(1, date(2026, 12, 1), 100), inv(2, date(2026, 12, 20), 200)]
+    r = pl.allocate_ledger(0, invs, 0, 0, TODAY, terms_days=30)
+    by = {i["order_id"]: i for i in r["items"]}
+    assert by[1]["due_on"] == date(2026, 12, 31) and by[1]["overdue"] is False
+    assert r["overdue"] == 0
+    r = pl.allocate_ledger(0, invs, 0, 0, TODAY, terms_days=15)
+    assert r["overdue"] == Dm("100")           # first invoice fell due on the 16th, the second on 4 Jan
+
+
+def test_advance_clients_have_no_overdue_and_opening_balance_is_overdue_unless_paid():
+    assert pl.allocate_ledger(500, [], 0, 0, TODAY)["overdue"] == Dm("500")
+    assert pl.allocate_ledger(500, [], 500, 0, TODAY)["overdue"] == 0
+
+
+def test_parse_balance():
+    P = pl.parse_balance
+    assert P("12,500.50 Dr") == Dm("12500.50") and P("₹ 300 Cr") == Dm("-300")
+    assert P("-250") == Dm("-250") and P(1200, "Cr") == Dm("-1200") and P("90", "dr") == Dm("90")
+    for bad in ("abc", "", "12.345", "-5 Dr", "100 Dr"):
+        with pytest.raises(ValueError):
+            P(bad, "Cr") if bad == "100 Dr" else P(bad)
+
+
+CL = [{"id": 1, "business_name": "Alpha", "opening_balance": 0},
+      {"id": 2, "business_name": "Beta", "opening_balance": 500},
+      {"id": 3, "business_name": "Twin", "opening_balance": 0}, {"id": 4, "business_name": "Twin", "opening_balance": 0},
+      {"id": 5, "business_name": "Gamma", "opening_balance": 70}]
+
+
+def test_plan_matches_by_exact_ledger_name_and_reports_the_rest():
+    rows = [{"name": "Alpha", "balance": "1,000 Dr"}, {"name": "Beta", "balance": "500"}, {"name": "Twin", "balance": "5"},
+            {"name": "Nobody", "balance": "9"}, {"name": "alpha", "balance": "9"}, {"name": "Alpha", "balance": "2"},
+            {"name": "Gamma", "balance": "x"}]
+    p = pl.plan_opening_balances(rows, CL)
+    assert p["changes"] == [{"id": 1, "name": "Alpha", "old": 0.0, "new": 1000.0}]
+    assert p["unchanged"] == 1 and p["ambiguous"] == ["Twin"] and p["not_found"] == ["Nobody", "alpha"]
+    assert [i["error"] for i in p["invalid"]] == ["Listed twice", "'x' is not an amount"]
+    assert p["not_listed_with_balance"] == [{"id": 5, "name": "Gamma", "balance": 70.0}]
+
+
+def test_zero_missing_clears_clients_tally_no_longer_lists():
+    p = pl.plan_opening_balances([{"name": "Alpha", "balance": "10 Dr"}], CL, zero_missing=True)
+    assert {"id": 2, "name": "Beta", "old": 500.0, "new": 0.0} in p["changes"] and p["not_listed_with_balance"] == []
+
+
+def test_plan_can_match_by_client_id():
+    p = pl.plan_opening_balances([{"client_id": 2, "balance": "20 Cr"}, {"client_id": 99, "balance": "1"}], CL)
+    assert p["changes"] == [{"id": 2, "name": "Beta", "old": 500.0, "new": -20.0}] and p["not_found"] == ["99"]
