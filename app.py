@@ -62,6 +62,9 @@ PASSWORD_CHANGE_ENDPOINTS = {"login", "static", "change_password", "logout"}
 ADMIN_ROLE = "admin"  # unified role: full access, add clients, approve/reject orders for invoicing
 # Admin sees everything; regional heads see their region's orders/team, not just their own.
 BROAD_VIEW_ROLES = {ADMIN_ROLE, *REGION_HEAD_ROLES}
+# Only these roles may add, edit, move or delete clients and their addresses (regional heads can view them).
+# An accountant otherwise sees what a sales team member sees.
+CLIENT_MANAGER_ROLES = {ADMIN_ROLE, "accounts"}
 ROLE_LABELS_JSON = json.dumps(ROLE_LABELS)
 
 # External machine-to-machine integrations (Tally sync) can't hold a browser
@@ -139,6 +142,15 @@ def broad_view_required(view):
     def wrapped(*args, **kwargs):
         if session.get("role") not in BROAD_VIEW_ROLES:
             return jsonify({"error": "forbidden"}), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def client_manager_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("role") not in CLIENT_MANAGER_ROLES:
+            return jsonify({"ok": False, "error": "Only an admin or an accountant can change clients"}), 403
         return view(*args, **kwargs)
     return wrapped
 
@@ -343,6 +355,7 @@ def _render_dashboard(initial_page):
                             role_label=ROLE_LABELS.get(role, role),
                             is_admin=role in BROAD_VIEW_ROLES,
                             can_view_team=role in BROAD_VIEW_ROLES,
+                            can_manage_clients=role in CLIENT_MANAGER_ROLES,
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
                             region_head_roles_json=json.dumps(REGION_HEAD_ROLES),
@@ -555,7 +568,7 @@ def api_payments_bounce(receipt_id):
 
 
 @app.route("/api/clients", methods=["POST"])
-@admin_required
+@client_manager_required
 def api_register_client():
     body = request.get_json(force=True)
     try:
@@ -1317,7 +1330,7 @@ def api_set_sku_status(sku_id):
 
 
 @app.route("/api/admin/clients/<int:client_id>", methods=["PATCH"])
-@admin_required
+@client_manager_required
 def api_update_client(client_id):
     body = request.get_json(force=True)
     try:
@@ -1330,7 +1343,7 @@ def api_update_client(client_id):
 
 
 @app.route("/api/admin/addresses/<int:address_id>", methods=["PATCH"])
-@admin_required
+@client_manager_required
 def api_update_address(address_id):
     body = request.get_json(force=True)
     try:
@@ -1343,7 +1356,7 @@ def api_update_address(address_id):
 
 
 @app.route("/api/admin/clients/<int:client_id>", methods=["DELETE"])
-@admin_required
+@client_manager_required
 def api_delete_client(client_id):
     try:
         deleted = delete_client(client_id)
@@ -1355,7 +1368,7 @@ def api_delete_client(client_id):
 
 
 @app.route("/api/admin/clients/bulk-move", methods=["POST"])
-@admin_required
+@client_manager_required
 def api_bulk_move_clients():
     body = request.get_json(force=True)
     ids = body.get("client_ids", [])
@@ -1372,7 +1385,7 @@ def api_bulk_move_clients():
 
 
 @app.route("/api/admin/clients/import/template")
-@admin_required
+@client_manager_required
 def api_client_import_template():
     from client_import import build_template_workbook
     return send_file(build_template_workbook(),
@@ -1381,7 +1394,7 @@ def api_client_import_template():
 
 
 @app.route("/api/admin/clients/import/preview", methods=["POST"])
-@admin_required
+@client_manager_required
 def api_client_import_preview():
     """Validate an uploaded .xlsx/.csv and classify each row. Writes nothing."""
     from client_import import preview_import
@@ -1398,7 +1411,7 @@ def api_client_import_preview():
 
 
 @app.route("/api/admin/clients/import/commit", methods=["POST"])
-@admin_required
+@client_manager_required
 def api_client_import_commit():
     """Insert one batch (<= 100 rows) of rows that the preview classified as new."""
     from client_import import commit_batch
@@ -1413,7 +1426,7 @@ def api_client_import_commit():
 
 
 @app.route("/api/admin/clients/bulk-delete", methods=["POST"])
-@admin_required
+@client_manager_required
 def api_bulk_delete_clients():
     body = request.get_json(force=True)
     ids = body.get("client_ids", [])
