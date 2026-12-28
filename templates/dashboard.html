@@ -294,7 +294,7 @@
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
         New order
       </a>
-      {% if is_admin %}
+      {% if is_admin or can_manage_clients %}
       <button class="tab-btn" id="page-tab-clients" onclick="switchPage('clients', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></svg>
         Clients
@@ -402,17 +402,17 @@
       </section>
     </div>
 
-    {% if is_admin %}
+    {% if is_admin or can_manage_clients %}
     <div id="page-clients" class="hidden">
       <section class="page-head">
         <div><h1 class="page-title">Clients</h1></div>
         <div class="page-actions">
-          <button id="addClientBtn" type="button" class="btn-option btn-with-icon" onclick="showAddClientForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add client</button>
+          <button id="addClientBtn" type="button" class="btn-option btn-with-icon{% if not can_manage_clients %} hidden{% endif %}" onclick="showAddClientForm()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Add client</button>
           <button type="button" class="btn-option btn-with-icon" onclick="downloadClientList()">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
             Download list
           </button>
-          <button type="button" class="btn-option btn-with-icon" onclick="openClientImport()">Import clients</button>
+          <button type="button" class="btn-option btn-with-icon{% if not can_manage_clients %} hidden{% endif %}" onclick="openClientImport()">Import clients</button>
         </div>
       </section>
       <div class="page-toolbar">
@@ -797,6 +797,8 @@ function icon(name, cls) {
 }
 
 const IS_ADMIN = {{ "true" if is_admin else "false" }};
+// Only an admin or an accountant may add, edit, move or delete clients; everyone else sees the list only.
+const CAN_MANAGE_CLIENTS = {{ "true" if can_manage_clients else "false" }};
 const CAN_CONFIRM = {{ "true" if role == "admin" else "false" }};   // only an admin confirms or bounces a payment
 const IS_SUPER_ADMIN = {{ "true" if role == "admin" else "false" }};
 const IS_STRICT_ADMIN = {{ "true" if role == 'admin' else "false" }};
@@ -2264,7 +2266,7 @@ function addressCardHtml(c, a) {
 function clientRowHtml(c) {
   const isOpen = expandedClient === c.id;
   let body = "";
-  if (isOpen && IS_ADMIN) {
+  if (isOpen && CAN_MANAGE_CLIENTS) {
     const addrCards = (c.addresses || []).map(a => addressCardHtml(c, a)).join("");
     body = `
       <div class="register-form mt8">
@@ -2294,14 +2296,14 @@ function clientRowHtml(c) {
     ? `<span class="badge badge-gray" title="Confirmed Unregistered/Consumer">Unregistered</span>` : "";
   const checked = selectedClients.has(c.id) ? "checked" : "";
   return `
-    <div class="option-btn" data-client-id="${c.id}" style="cursor:${IS_ADMIN ? "pointer" : "default"};display:flex;align-items:center;gap:8px">
-      ${IS_ADMIN ? `<input type="checkbox" class="client-checkbox" ${checked} onclick="event.stopPropagation(); toggleSelectClient(${c.id})" title="Select">` : ""}
-      <div style="flex:1;display:flex;align-items:center;justify-content:space-between" ${IS_ADMIN ? `onclick="toggleClient(${c.id})"` : ""}>
+    <div class="option-btn" data-client-id="${c.id}" style="cursor:${CAN_MANAGE_CLIENTS ? "pointer" : "default"};display:flex;align-items:center;gap:8px">
+      ${CAN_MANAGE_CLIENTS ? `<input type="checkbox" class="client-checkbox" ${checked} onclick="event.stopPropagation(); toggleSelectClient(${c.id})" title="Select">` : ""}
+      <div style="flex:1;display:flex;align-items:center;justify-content:space-between" ${CAN_MANAGE_CLIENTS ? `onclick="toggleClient(${c.id})"` : ""}>
         <div class="person-row-left">
           ${avatarHtml(c.business_name)}
           <div class="person-row-info">
-            <span class="opt-name">${IS_ADMIN ? (isOpen ? "▾ " : "▸ ") : ""}${escapeHtml(c.business_name ?? "")} <span class="opt-muted" style="font-weight:normal">(${c.order_count || 0} order${c.order_count === 1 ? "" : "s"})</span></span>
-            <span class="opt-sub">${escapeHtml([c.primary_contact_name, c.primary_contact_phone, (c.place && c.place !== "—" ? c.place : ""), (c.gstin && !(isOpen && IS_ADMIN) ? "GSTIN " + c.gstin : "")].filter(Boolean).join(" · "))}</span>
+            <span class="opt-name">${CAN_MANAGE_CLIENTS ? (isOpen ? "▾ " : "▸ ") : ""}${escapeHtml(c.business_name ?? "")} <span class="opt-muted" style="font-weight:normal">(${c.order_count || 0} order${c.order_count === 1 ? "" : "s"})</span></span>
+            <span class="opt-sub">${escapeHtml([c.primary_contact_name, c.primary_contact_phone, (c.place && c.place !== "—" ? c.place : ""), (c.gstin && !(isOpen && CAN_MANAGE_CLIENTS) ? "GSTIN " + c.gstin : "")].filter(Boolean).join(" · "))}</span>
           </div>
         </div>
         <div style="display:flex;gap:6px;align-items:center">
@@ -2405,7 +2407,7 @@ function renderClients() {
     return `
       <div class="dash-group">
         <div class="dash-group-header" style="display:flex;align-items:center;gap:8px">
-          ${IS_ADMIN ? `<input type="checkbox" class="client-checkbox" ${cityClients.every(c => selectedClients.has(c.id)) && cityClients.length ? "checked" : ""} onclick="event.stopPropagation(); this.checked ? selectAllInGroup(${escapeHtml(JSON.stringify(city))}) : deselectAllInGroup(${escapeHtml(JSON.stringify(city))})" title="Select all ${escapeHtml(city)}">` : ""}
+          ${CAN_MANAGE_CLIENTS ? `<input type="checkbox" class="client-checkbox" ${cityClients.every(c => selectedClients.has(c.id)) && cityClients.length ? "checked" : ""} onclick="event.stopPropagation(); this.checked ? selectAllInGroup(${escapeHtml(JSON.stringify(city))}) : deselectAllInGroup(${escapeHtml(JSON.stringify(city))})" title="Select all ${escapeHtml(city)}">` : ""}
           <button type="button" style="flex:1;display:flex;align-items:center;justify-content:space-between;background:none;border:none;padding:0;cursor:pointer;font:inherit;color:inherit" onclick='toggleClientCity(${escapeHtml(JSON.stringify(city))})'>
             <span>${cityOpen ? "▾" : "▸"} ${escapeHtml(city)}</span>
             <span class="opt-sub">${cityClients.length} client${cityClients.length === 1 ? "" : "s"}</span>
@@ -2469,7 +2471,7 @@ function renderClients() {
     html += `
       <div class="dash-group">
         <div class="dash-group-header" style="display:flex;align-items:center;gap:8px">
-          ${IS_ADMIN ? `<input type="checkbox" class="client-checkbox" ${roiClients.every(c => selectedClients.has(c.id)) && roiClients.length ? "checked" : ""} onclick="event.stopPropagation(); this.checked ? selectAllInGroup('ROI') : deselectAllInGroup('ROI')" title="Select all ROI">` : ""}
+          ${CAN_MANAGE_CLIENTS ? `<input type="checkbox" class="client-checkbox" ${roiClients.every(c => selectedClients.has(c.id)) && roiClients.length ? "checked" : ""} onclick="event.stopPropagation(); this.checked ? selectAllInGroup('ROI') : deselectAllInGroup('ROI')" title="Select all ROI">` : ""}
           <button type="button" style="flex:1;display:flex;align-items:center;justify-content:space-between;background:none;border:none;padding:0;cursor:pointer;font:inherit;color:inherit" onclick='toggleClientROI()'>
             <span>${roiOpen ? "▾" : "▸"} ROI</span>
             <span class="opt-sub">${roiClients.length} client${roiClients.length === 1 ? "" : "s"}</span>
