@@ -2,8 +2,8 @@
 
 One <VOUCHER> per order, in the layout Tally's "Import > Vouchers" reads: the billing party and the
 consignee are separate fields, every line names its godown, and the CGST / SGST / round-off amounts are
-the ones from gst_calc (Tally posts our values). Tax is worked out on the order's total taxable value at
-each rate; only the final total is rounded to the rupee.
+the ones from gst_calc (Tally posts our values). Tax is rounded per line, as Tally does, so it raises no
+"tax amount does not match" warning; only the final total is rounded to the rupee.
 
 The file carries no company name: open the right Tally company first, then import. With "all cities" there is
 one file per company, named after it.

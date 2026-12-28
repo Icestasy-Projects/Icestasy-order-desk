@@ -46,9 +46,9 @@ def test_entries_balance_and_match_gst_calc():
     v = _vouchers(data)[0]
     amounts = {le.findtext("LEDGERNAME"): Dm(le.findtext("AMOUNT")) for le in v.findall("LEDGERENTRIES.LIST")}
     assert amounts["Baron & Co - Tilak's"] == Dm("-6821.00")          # party owes the total
-    assert amounts[tally_xml.CGST_LEDGER] == Dm("162.40")
-    assert amounts[tally_xml.SGST_LEDGER] == Dm("162.40")
-    assert amounts[tally_xml.ROUND_OFF_LEDGER] == Dm("0.20")
+    assert amounts[tally_xml.CGST_LEDGER] == Dm("162.41")
+    assert amounts[tally_xml.SGST_LEDGER] == Dm("162.41")
+    assert amounts[tally_xml.ROUND_OFF_LEDGER] == Dm("0.18")
     items = sum(Dm(i.findtext("AMOUNT")) for i in v.findall("ALLINVENTORYENTRIES.LIST"))
     assert items == Dm("6496.00")
     assert sum(amounts.values()) + items == 0                          # the voucher balances
