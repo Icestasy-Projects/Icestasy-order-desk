@@ -1029,13 +1029,14 @@ def api_mis():
     """Flavour-wise sales for the MIS tab (daily / weekly / monthly)."""
     dt = request.args.get("date") or date.today().isoformat()
     mode = request.args.get("mode", "daily")
+    bu = request.args.get("bu") or None          # the location picked at the top of the page
     try:
         if mode == "weekly":
-            data = mis_weekly_sales(dt)
+            data = mis_weekly_sales(dt, bu)
         elif mode == "monthly":
-            data = mis_monthly_sales(dt)
+            data = mis_monthly_sales(dt, bu)
         else:
-            data = mis_daily_sales(dt)
+            data = mis_daily_sales(dt, bu)
         return jsonify(data)
     except Exception as e:
         return jsonify({"bulks": {}, "squares": {}, "date": dt, "error": str(e)}), 200
@@ -1051,7 +1052,7 @@ def api_mis_sales():
         return jsonify({"ok": False, "error": "date must be YYYY-MM-DD"}), 400
     try:
         from mis_sales import sales_mis
-        return jsonify({"ok": True, **sales_mis(day, session.get("role"))})
+        return jsonify({"ok": True, **sales_mis(day, session.get("role"), request.args.get("bu") or None)})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
@@ -1550,7 +1551,7 @@ def api_credit_notes_all():
     from order_engine import list_credit_notes_all
     try:
         data = list_credit_notes_all(request.args.get("from_date"), request.args.get("to_date"),
-                                     request.args.get("status"), request.args.get("q"))
+                                     request.args.get("status"), request.args.get("q"), request.args.get("bu"))
         return jsonify({"ok": True, **data})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -1575,7 +1576,7 @@ def api_credit_notes_export():
     from reports import build_credit_notes_workbook
     try:
         data = list_credit_notes_all(request.args.get("from_date"), request.args.get("to_date"),
-                                     request.args.get("status"), request.args.get("q"))
+                                     request.args.get("status"), request.args.get("q"), request.args.get("bu"))
         buf = build_credit_notes_workbook(data["notes"])
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
