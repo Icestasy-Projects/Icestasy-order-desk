@@ -162,3 +162,35 @@ def test_unknown_city_uses_the_rest_of_india_voucher_type():
 def test_known_localities_still_resolve():
     assert tally_xml.tally_city({"city": "Thane"}, {}) == "Mumbai"
     assert tally_xml.tally_city({"city": "Pune"}, {}) == "Pune"
+
+
+def test_unknown_neighbourhood_gets_the_citys_order_code_and_region():
+    import order_engine as oe
+    addr = {"locality": "Connaught Place", "city": "Delhi"}
+    assert oe.address_place(addr) == "Delhi"
+    assert oe._order_city_code(oe.address_place(addr)) == "DEL"
+    assert oe._region_role_for_city(oe.address_place(addr)) == "delhi_head"
+    # a known locality still wins, and a missing locality falls back to the city
+    assert oe.address_place({"locality": "Kondapur", "city": "Hyderabad"}) == "Kondapur"
+    assert oe.address_place({"locality": None, "city": "Pune"}) == "Pune"
+    assert oe.address_place({"locality": "Bandra West", "city": "Mumbai"}) == "Bandra West"
+    assert oe.address_place({}) is None
+
+
+def test_dashboard_orders_use_the_address_city_for_an_unknown_neighbourhood(monkeypatch):
+    import order_engine as oe
+
+    class _Rpc:
+        def __init__(self, rows): self.rows = rows
+        def execute(self): return type("R", (), {"data": self.rows})()
+
+    rows = [{"id": 1, "order_no": "DEL/26/12/0001", "status": "approved", "total_amount": 10, "created_at": "2026-12-28T00:00:00+00:00",
+             "place": "Connaught Place", "addr_city": "Delhi"},
+            {"id": 2, "order_no": "ROI/26/12/0001", "status": "approved", "total_amount": 10, "created_at": "2026-12-28T00:00:00+00:00",
+             "place": "C Scheme", "addr_city": "Jaipur"},
+            {"id": 3, "order_no": "DEL/26/12/0002", "status": "approved", "total_amount": 10, "created_at": "2026-12-28T00:00:00+00:00",
+             "place": "Kondapur"}]
+    fake = type("S", (), {"rpc": lambda self, name, args: _Rpc(rows)})()
+    monkeypatch.setattr(oe, "_sb", lambda: fake)
+    cities = {o["id"]: o["city"] for o in oe.list_dashboard_orders(1, "admin")}
+    assert cities == {1: "Delhi", 2: "Jaipur", 3: "Hyderabad"}

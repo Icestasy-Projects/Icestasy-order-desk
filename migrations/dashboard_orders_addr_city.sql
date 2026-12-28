@@ -1,0 +1,5 @@
+-- Adds the address's real city column to the dashboard orders function, next to `place` (locality, else city).
+-- An address locality that the app does not know (a neighbourhood name) is not a city, so the app falls back to this.
+-- Additive: existing fields are unchanged. Applied to the live database; kept here for the record.
+-- (Definition: public.get_dashboard_orders(p_user_id bigint, p_role text), with
+--    COALESCE(a.city, da.city) AS addr_city  added to the select list.)
