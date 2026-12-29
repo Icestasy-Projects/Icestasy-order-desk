@@ -811,3 +811,26 @@ html:has(> body.login-body) { overflow-x: hidden; }
 
 .act-trow { grid-template-columns: 2fr 1.2fr 1fr; align-items: start; }
 @media (max-width: 760px) { .act-trow { grid-template-columns: 1fr; gap: 4px; } .act-trow > :nth-child(3) { order: 0; grid-column: auto; } }
+
+/* ── Side navigation on shorter screens: every tab must fit (the admin has ten) ─────── */
+@media (min-width: 960px) {
+  .tab-bar-inner { overflow-y: auto; min-height: 0; scrollbar-width: none; }
+  .tab-bar-inner::-webkit-scrollbar { display: none; }
+}
+@media (min-width: 960px) and (max-height: 960px) {
+  .tab-bar { padding-top: 18px; padding-bottom: 14px; }
+  .side-brand { padding-bottom: 14px; gap: 6px; }
+  .side-logo { padding: 10px 16px; border-radius: 18px; }
+  .side-logo img { max-width: 132px; }
+  .side-brand small { font-size: 10.5px; }
+  .tab-btn { min-height: 40px; padding: 8px 14px; gap: 11px; font-size: 14px; border-radius: 12px; }
+  .tab-btn.tab-new { margin: 3px 0; }
+  .tab-btn.active::before { top: 8px; bottom: 8px; }
+  .tab-bar-inner { gap: 2px; }
+}
+@media (min-width: 960px) and (max-height: 760px) {
+  .side-logo { padding: 6px 12px; }
+  .side-logo img { max-width: 104px; }
+  .side-brand { padding-bottom: 8px; }
+  .tab-btn { min-height: 36px; padding: 6px 12px; font-size: 13.5px; }
+}

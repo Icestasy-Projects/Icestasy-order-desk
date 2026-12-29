@@ -322,13 +322,35 @@ def is_interstate_supply(state: str | None) -> bool:
     return norm not in _HOME_STATE_SPELLINGS and INDIA_STATE_CODES.get(norm) != "27"
 
 
-@lru_cache(maxsize=1)
-def _sb():
+ACTOR_HEADER = "X-Actor-Auth-Id"
+
+
+def _current_actor() -> str | None:
+    """The signed-in staff member's login id while a request is being handled, else None (cron, scripts, the Tally agent)."""
+    try:
+        from flask import has_request_context, session
+        if not has_request_context():
+            return None
+        raw = session.get("auth_user_id")
+        return str(uuid.UUID(str(raw))) if raw else None   # a real uuid only: nothing else can reach the header
+    except Exception:
+        return None
+
+
+@lru_cache(maxsize=128)
+def _sb_for(actor: str | None):
+    """One database client per actor. It sends the actor's id on every call, and the database audit triggers
+    record it (migrations/audit_actor_from_app.sql), so changes show who made them."""
     key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_KEY")
     if not SUPABASE_URL or not key:
         raise RuntimeError("Supabase not configured — set SUPABASE_URL and SUPABASE_SERVICE_KEY")
-    from supabase import create_client
-    return create_client(SUPABASE_URL, key)
+    from supabase import create_client, ClientOptions
+    options = ClientOptions(headers={ACTOR_HEADER: actor}) if actor else None
+    return create_client(SUPABASE_URL, key, options=options)
+
+
+def _sb():
+    return _sb_for(_current_actor())
 
 
 def get_staff_by_email(email: str) -> dict | None:
