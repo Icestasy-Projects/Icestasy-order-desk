@@ -714,6 +714,16 @@ def api_todays_orders(client_id):
         return jsonify({"ok": False, "orders": [], "error": str(e)}), 500
 
 
+@app.route("/api/clients/<int:client_id>/last-order")
+def api_last_order(client_id):
+    """The client's latest order, so a sales person can start a new one from it ("Repeat last order")."""
+    from order_engine import last_order_for_client
+    try:
+        return jsonify({"ok": True, "order": last_order_for_client(client_id, session.get("role"))})
+    except Exception:
+        return jsonify({"ok": False, "order": None, "error": "Could not load the last order"}), 500
+
+
 @app.route("/api/orders/<int:order_id>/same-day")
 def api_same_day_order(order_id):
     try:

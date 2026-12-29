@@ -10,7 +10,7 @@ import threading
 import time
 from postgrest.exceptions import APIError
 from order_status import (APPROVED, BILLABLE, CANCELLED, CANCELLED_LIKE, COMPLETION_BLOCKED,
-                          DELIVERED, DRAFT, FINAL_FOR_APPROVAL, HOLD, PENDING, statuses_for)
+                          DELIVERED, DISPATCHED, DRAFT, FINAL_FOR_APPROVAL, HOLD, PENDING, statuses_for)
 from sku_data import MOCK_PRICES, ACTIVE_SKUS
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
@@ -951,6 +951,35 @@ def todays_orders_for_client(client_id: int, role: str | None = None) -> list:
         "placed_by": names.get(o.get("created_by_user_id") or o.get("salesperson_id")) or "a colleague",
         "lines": lines_by_order.get(o["id"], []),
     } for o in out]
+
+
+def last_order_for_client(client_id: int, role: str | None = None) -> dict | None:
+    """The client's most recent commercial order (not cancelled) that has lines, for "Repeat last order".
+    Region heads only see their own region's. Prices are not returned: the form reprices from the live price list."""
+    sb = _sb()
+    rows = (sb.schema("sales").from_("orders")
+            .select("id, order_no, client_id, status, order_type, created_at, shipping_address_id")
+            .eq("client_id", client_id).in_("status", sorted(statuses_for(DRAFT, HOLD, APPROVED, DISPATCHED, DELIVERED)))
+            .order("created_at", desc=True).limit(15).execute().data or [])
+    for o in rows:
+        if o.get("order_type") not in (None, "commercial"):
+            continue
+        if role in REGION_HEAD_ROLES and _order_region_role(sb, o) != role:
+            continue
+        lines = (sb.schema("sales").from_("order_lines")
+                 .select("sku_id, quantity, skus(flavours(name), pack_formats(name))")
+                 .eq("order_id", o["id"]).eq("status", "active").execute().data or [])
+        if not lines:
+            continue
+        return {
+            "id": o["id"], "order_no": o["order_no"], "created_at": o["created_at"],
+            "lines": [{
+                "sku_id": l["sku_id"], "quantity": float(l["quantity"]),
+                "flavour_name": ((l.get("skus") or {}).get("flavours") or {}).get("name", "—"),
+                "format_name": ((l.get("skus") or {}).get("pack_formats") or {}).get("name", "—"),
+            } for l in lines],
+        }
+    return None
 
 
 def get_todays_order_for_edit(order_id: int, role: str | None = None) -> dict:
