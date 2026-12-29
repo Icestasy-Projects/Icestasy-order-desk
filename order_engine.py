@@ -2349,6 +2349,32 @@ def bulk_update_clients_city(client_ids: list, city: str) -> int:
     return len(res.data) if res.data else 0
 
 
+BU_CHUNK = 200  # ids per database call: a long "in (...)" list would overrun the request address limit
+
+
+@clears_clients_cache
+def bulk_set_business_unit(client_ids: list, business_unit: str | None = None) -> int:
+    """With a business unit: set it on every selected client and mark it as confirmed by a person ("manual").
+    Without one: confirm what the selected clients already show, but only the ones whose unit was guessed from the
+    city (`city_default`); units that came from the sales sheet or were set by hand are left alone.
+    Returns how many clients were changed. Nothing else about a client is touched."""
+    bu = (business_unit or "").strip() or None
+    if bu is not None and not re.fullmatch(BUSINESS_UNIT_PATTERN, bu):
+        raise ValueError("Business unit must look like 'Mumbai - B2B' (city, then B2B, B2C, Agent or Key Agent)")
+    sb = _sb()
+    changed = 0
+    for i in range(0, len(client_ids), BU_CHUNK):
+        chunk = client_ids[i:i + BU_CHUNK]
+        q = sb.schema("sales").from_("clients")
+        if bu:
+            res = q.update({"business_unit": bu, "business_unit_source": "manual"}).in_("id", chunk).execute()
+        else:
+            res = (q.update({"business_unit_source": "manual"}).in_("id", chunk)
+                   .eq("business_unit_source", "city_default").not_.is_("business_unit", "null").execute())
+        changed += len(res.data) if res.data else 0
+    return changed
+
+
 @clears_clients_cache
 def bulk_delete_clients(client_ids: list) -> dict:
     sb = _sb()

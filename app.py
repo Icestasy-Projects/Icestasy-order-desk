@@ -1550,6 +1550,26 @@ def api_bulk_move_clients():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@app.route("/api/admin/clients/bulk-business-unit", methods=["POST"])
+@client_manager_required
+def api_bulk_business_unit():
+    """Set the business unit of the selected clients, or (without `business_unit`) confirm the guessed ones as shown."""
+    body = request.get_json(force=True, silent=True) or {}
+    ids = body.get("client_ids", [])
+    if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        return jsonify({"ok": False, "error": "client_ids must be a list of integers"}), 400
+    if not ids:
+        return jsonify({"ok": False, "error": "No clients selected"}), 400
+    from order_engine import bulk_set_business_unit
+    try:
+        return jsonify({"ok": True, "updated": bulk_set_business_unit(ids, body.get("business_unit"))})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception:
+        app.logger.exception("bulk business unit failed")
+        return jsonify({"ok": False, "error": "Could not update the clients. Nothing is lost: try again."}), 500
+
+
 @app.route("/api/admin/clients/import/template")
 @client_manager_required
 def api_client_import_template():

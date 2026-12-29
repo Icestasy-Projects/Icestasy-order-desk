@@ -35,6 +35,7 @@ _ROUTES = [
     (None, r"^/api/client-requests/(\d+)/reject$", "Rejected client request #{0}"),
     (None, r"^/api/admin/clients/bulk-delete$", "Deleted clients in bulk"),
     (None, r"^/api/admin/clients/bulk-move$", "Moved clients in bulk"),
+    (None, r"^/api/admin/clients/bulk-business-unit$", "Set or confirmed business units in bulk"),
     (None, r"^/api/admin/clients/bulk-edit$", "Edited clients in bulk"),
     (None, r"^/api/admin/clients/import", "Imported clients"),
     (None, r"^/api/clients/(\d+)", "Changed client #{0}"),
