@@ -2002,6 +2002,43 @@ def api_audit_log():
         return jsonify({"ok": False, "error": "Could not load the activity log"}), 500
 
 
+@app.route("/api/admin/backup")
+@strict_admin_required
+def api_admin_backup():
+    """A zip of every Order Desk table as JSON, for the admin to keep. Read only. `?part=` (orders, money, setup)
+    gives a smaller file when everything together is too big for one response."""
+    import io
+    import backup
+    part = request.args.get("part", "all")
+    try:
+        from order_engine import _sb
+        data, manifest = backup.build_backup(_sb(), part)
+    except ValueError:
+        return jsonify({"ok": False, "error": "Unknown part"}), 400
+    except backup.BackupTooBig:
+        return jsonify({"ok": False, "too_big": True, "parts": list(backup.PARTS),
+                        "error": "Too big for one file. Download it in parts."}), 413
+    except Exception:
+        return jsonify({"ok": False, "error": "The backup could not be made. Nothing was saved or changed. Try again."}), 500
+    log_audit("backup_downloaded", actor_auth_id=session.get("auth_user_id"), actor_role=session.get("role"),
+              entity="backup", detail={"part": manifest["part"], "tables": len(manifest["tables"]),
+                                       "rows": manifest["total_rows"], "bytes": manifest["bytes"]},
+              ip=client_ip(request.headers, request.remote_addr))
+    return send_file(io.BytesIO(data), mimetype="application/zip", as_attachment=True,
+                     download_name=backup.file_name(manifest["part"]))
+
+
+@app.route("/api/admin/backup/status")
+@strict_admin_required
+def api_admin_backup_status():
+    """When the last backup was downloaded, so the Activity page can say if it is overdue."""
+    import backup
+    try:
+        return jsonify({"ok": True, "last": backup.last_backup()})
+    except Exception:
+        return jsonify({"ok": False, "error": "Could not read the backup history"}), 500
+
+
 @app.route("/api/cron/tally-batch")
 def api_cron_tally_batch():
     """Called once a day by the Vercel scheduler (vercel.json). Makes the day's batch and sends the notice."""

@@ -593,6 +593,14 @@
     <div id="page-activity" class="hidden">
       <section class="page-head"><div><h1 class="page-title">Activity</h1>
         <p class="page-sub">Who changed what, newest first. Changes made in the app show who did them; changes recorded by the database alone show what changed but not who.</p></div></section>
+      <section class="step page-body" id="backupCard">
+        <div class="step-label">Data backup</div>
+        <p class="mis-note" style="margin:2px 0 10px">A copy of all orders, clients, payments, credit notes, Tally records and settings, as one file. The database has no automatic backup, so download one weekly and before any big change. It holds staff details and the company bank details: keep it private.</p>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn-option btn-sm" id="backupBtn" onclick="downloadBackup()">Download backup</button>
+          <span class="mis-note" id="backupNote" style="margin:0"></span>
+        </div>
+      </section>
       <section class="step page-body">
         <div class="cn-filters">
           <label>Show<select id="actKind" onchange="loadActivity(1)">
@@ -1076,7 +1084,7 @@ function activatePage(page, pushState) {
   if (page === "mis") { if (_misView === "units") loadMisUnits(); else if (!_misLoaded) loadMIS(); }
   if (page === "credit-notes" && cnPage) { loadCnPage(); loadScheme(); }
   const actPage = document.getElementById("page-activity");
-  if (actPage) { actPage.classList.toggle("hidden", page !== "activity"); if (page === "activity") loadActivity(1); }
+  if (actPage) { actPage.classList.toggle("hidden", page !== "activity"); if (page === "activity") { loadActivity(1); loadBackupNote(); } }
   if (pushState) {
     const path = page === "home" ? "/" : "/" + page;
     if (location.pathname !== path) history.pushState({page}, "", path);
@@ -1623,6 +1631,60 @@ function _cnParams() {
   if (selectedBU !== "all") p.set("bu", selectedBU);
   return p.toString();
 }
+// ── Data backup (admin, on the Activity page) ───────────────────────────
+function _backupAge(iso) {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : days + " days ago";
+}
+async function loadBackupNote() {
+  const el = document.getElementById("backupNote");
+  if (!el) return;
+  try {
+    const res = await fetch("/api/admin/backup/status");
+    const d = await res.json();
+    if (!d.ok) { el.textContent = ""; return; }
+    if (!d.last) { el.textContent = "No backup has been downloaded yet."; el.style.color = "#b45309"; return; }
+    const days = (Date.now() - new Date(d.last.at).getTime()) / 86400000;
+    el.textContent = "Last backup: " + _backupAge(d.last.at) + (d.last.who ? " by " + d.last.who : "") + (days > 7 ? ". It is more than a week old." : ".");
+    el.style.color = days > 7 ? "#b45309" : "";
+  } catch (e) { el.textContent = ""; }
+}
+async function _saveBackup(part) {
+  const res = await fetch("/api/admin/backup" + (part ? "?part=" + encodeURIComponent(part) : ""));
+  if (!res.ok) {
+    let msg = "The backup could not be made. Nothing was changed. Try again.", tooBig = false, parts = [];
+    try { const d = await res.json(); msg = d.error || msg; tooBig = !!d.too_big; parts = d.parts || []; } catch (e) {}
+    return { ok: false, msg, tooBig, parts };
+  }
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = /filename="?([^";]+)"?/.exec(cd);
+  const blob = await res.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = m ? m[1] : "icestasy-backup.zip";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return { ok: true };
+}
+async function downloadBackup() {
+  const btn = document.getElementById("backupBtn"), note = document.getElementById("backupNote");
+  btn.disabled = true; note.style.color = ""; note.textContent = "Making the backup. This can take a few seconds.";
+  try {
+    let r = await _saveBackup("");
+    if (!r.ok && r.tooBig) {
+      for (const p of r.parts) {
+        note.textContent = "Too big for one file, downloading part: " + p;
+        r = await _saveBackup(p);
+        if (!r.ok) break;
+      }
+    }
+    if (!r.ok) { note.textContent = r.msg; note.style.color = "#b91c1c"; }
+    else await loadBackupNote();
+  } catch (e) {
+    note.textContent = "The backup could not be made. Check your connection and try again."; note.style.color = "#b91c1c";
+  } finally { btn.disabled = false; }
+}
+
 // ── Activity: the audit log, for the admin ──────────────────────────────
 let _actTimer = null, _actPage = 1;
 function _actDebounce() { clearTimeout(_actTimer); _actTimer = setTimeout(() => loadActivity(1), 300); }
