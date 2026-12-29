@@ -363,6 +363,8 @@ def _render_dashboard(initial_page):
                             is_admin=role in BROAD_VIEW_ROLES,
                             can_view_team=role in BROAD_VIEW_ROLES,
                             can_manage_clients=role in CLIENT_MANAGER_ROLES,
+                            can_view_tally=role in {ADMIN_ROLE, *VIEW_ONLY_ROLES},
+                            can_upload_tally=role == ADMIN_ROLE,
                             view_only=role in VIEW_ONLY_ROLES,
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
@@ -1713,8 +1715,10 @@ def api_tally_match_upload():
 
 
 @app.route("/api/tally/match-report")
-@broad_view_required
 def api_tally_match_report():
+    # Every company's vouchers and unbilled orders, so only the admin and the view-only Sales Admin, not region heads.
+    if session.get("role") not in {ADMIN_ROLE, *VIEW_ONLY_ROLES}:
+        return jsonify({"error": "forbidden"}), 403
     from tally_sync import match_report
     try:
         return jsonify(match_report(company=request.args.get("company") or None))

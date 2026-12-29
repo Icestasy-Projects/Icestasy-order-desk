@@ -386,7 +386,7 @@
         {% if is_admin %}
         <div class="page-actions">
           <button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>
-          <button type="button" class="btn-option btn-with-icon" onclick="openTallyMatch()">Tally invoices</button>
+          {% if can_view_tally %}<button type="button" class="btn-option btn-with-icon" onclick="openTallyMatch()">Tally invoices</button>{% endif %}
         </div>
         {% endif %}
       </section>
@@ -753,6 +753,7 @@
   <div class="modal-title">Tally invoices</div>
   <div class="opt-muted">Tally's voucher number is the invoice number. Vouchers made from the Tally XML export are matched back to their orders by the order number in the narration. The Tally agent sends them on its own; you can also upload a Tally Day Book export (XML).</div>
   <div id="tmReport" class="mt8"><span class="opt-muted">Loading…</span></div>
+  {% if can_upload_tally %}
   <div class="mt8" style="border-top:1px solid var(--border,#ddd);padding-top:8px">
     <b>Upload a Tally export</b>
     <input type="text" id="tmCompany" class="rpt-input mt8" placeholder="Tally company name, exactly as in Tally">
@@ -762,6 +763,7 @@
     <button type="button" class="btn-option btn-sm mt8" id="tmCheckBtn" onclick="uploadTallyMatch(false)">Check file</button>
     <button type="button" class="btn-primary btn-sm mt8 hidden" id="tmSaveBtn" onclick="uploadTallyMatch(true)">Save matches</button>
   </div>
+  {% endif %}
   <button type="button" class="btn-ghost" style="width:100%;margin-top:8px" onclick="closeTallyMatch()">Close</button>
 </div>
 
