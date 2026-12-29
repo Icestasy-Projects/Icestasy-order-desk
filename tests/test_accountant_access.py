@@ -133,3 +133,10 @@ def test_other_roles_do_not_gain_tabs(role):
     page = _client(role).get("/orders").data.decode()
     assert 'id="page-tab-credit-notes"' not in page and "const IS_ACCOUNTANT = false;" in page
     assert ('id="page-tab-dues"' in page) is (role == "mumbai_head")
+
+
+def test_tally_download_defaults_to_new_orders_since_the_last_export():
+    page = _client("accounts").get("/orders").data.decode()
+    assert 'id="reportTallyMode"' in page and 'New since the last export' in page and 'Choose dates' in page
+    assert page.index('value="new"') < page.index('value="custom"')  # new orders is the first, default choice
+    assert 'id="reportTallyMode"' not in _client("salesperson").get("/orders").data.decode()

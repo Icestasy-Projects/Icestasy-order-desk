@@ -719,10 +719,18 @@
   {% if is_admin or is_accountant %}
   <div id="reportFormatWrap">
     <label class="rpt-label">Format</label>
-    <select id="reportFormat" class="rpt-input">
+    <select id="reportFormat" class="rpt-input" onchange="onReportTypeChange()">
       <option value="xlsx">Excel (.xlsx)</option>
       <option value="xml">Tally XML (import file)</option>
     </select>
+  </div>
+  <div id="reportTallyWrap" class="hidden">
+    <label class="rpt-label">Orders to export</label>
+    <select id="reportTallyMode" class="rpt-input" onchange="onReportTypeChange()">
+      <option value="new">New since the last export</option>
+      <option value="custom">Choose dates</option>
+    </select>
+    <div id="reportTallyNote" class="opt-muted" style="margin-top:4px"></div>
   </div>
   {% endif %}
   <div id="reportCityWrap">
@@ -748,7 +756,7 @@
       <input type="date" id="reportTo" class="rpt-input">
     </div>
   </div>
-  <button type="button" class="btn-primary" style="margin-top:14px" onclick="downloadReport()">
+  <button type="button" class="btn-primary" id="reportDownloadBtn" style="margin-top:14px" onclick="downloadReport()">
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     Download
   </button>
@@ -1067,6 +1075,9 @@ function openReportModal(presetType) {
     {mumbai: "Mumbai", pune: "Pune", delhi: "Delhi", bengaluru: "Bengaluru", hyderabad: "Hyderabad", roi: "ROI"}[selectedBU] || "";
   document.getElementById("reportTo").value = to.toISOString().slice(0, 10);
   if (presetType) document.getElementById("reportType").value = presetType;
+  _tallyInfo = null;
+  const modeEl = document.getElementById("reportTallyMode");
+  if (modeEl) modeEl.value = "new";
   onReportTypeChange();
   document.getElementById("reportModalBackdrop").classList.add("open");
   document.getElementById("reportModal").classList.add("open");
@@ -1077,9 +1088,15 @@ function closeReportModal() {
 }
 function onReportTypeChange() {
   const val = document.getElementById("reportType").value;
-  const hideDates = val === "today";
-  document.getElementById("reportDateRange").classList.toggle("hidden", hideDates);
-  document.getElementById("reportCityWrap").classList.toggle("hidden", val === "sample");
+  const fmtEl = document.getElementById("reportFormat");
+  const tallyWrap = document.getElementById("reportTallyWrap");
+  const isXml = !!fmtEl && fmtEl.value === "xml" && (val === "all" || val === "today");
+  if (tallyWrap) tallyWrap.classList.toggle("hidden", !isXml);
+  // "New since the last export" takes every order not yet in a Tally file: no dates or city to choose.
+  const newOnly = isXml && document.getElementById("reportTallyMode").value === "new";
+  if (isXml && !_tallyInfo) loadTallyInfo();
+  document.getElementById("reportDateRange").classList.toggle("hidden", val === "today" || newOnly);
+  document.getElementById("reportCityWrap").classList.toggle("hidden", val === "sample" || newOnly);
   // Tally XML covers the orders report only (all or today's), and only for admins.
   const fmtWrap = document.getElementById("reportFormatWrap");
   if (fmtWrap) {
@@ -1088,8 +1105,51 @@ function onReportTypeChange() {
     if (!xmlOk) document.getElementById("reportFormat").value = "xlsx";
   }
 }
+let _tallyInfo = null;
+async function loadTallyInfo() {
+  const note = document.getElementById("reportTallyNote"), mode = document.getElementById("reportTallyMode");
+  try {
+    const r = await fetch("/api/tally/batches").then(x => x.json());
+    if (!r.ok) throw new Error();
+    _tallyInfo = r;
+    const last = (r.batches || []).find(b => b.order_count > 0);
+    const lastDay = last ? new Date(last.created_at).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"}) : "";
+    if (!r.since) {
+      mode.value = "custom";
+      note.textContent = "No export start date is set yet, so choose dates. An admin or accountant can set it in the Tally window.";
+    } else {
+      note.textContent = `${r.waiting} order${r.waiting === 1 ? "" : "s"} waiting.` + (last ? ` Last export: ${lastDay}.` : " Nothing has been exported yet.")
+        + " Choose dates to download a range again; it may already be in Tally.";
+    }
+    if (lastDay) document.getElementById("reportFrom").value = lastDay;
+    onReportTypeChange();
+  } catch (_) {
+    _tallyInfo = {};
+    mode.value = "custom";
+    note.textContent = "Could not check the last export, so choose dates.";
+    onReportTypeChange();
+  }
+}
+async function downloadTallyNew() {
+  const btn = document.getElementById("reportDownloadBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch("/api/tally/batches", {method: "POST"}).then(x => x.json());
+    if (!r.ok) { UI.toast(r.error || "Could not make the Tally file", {type: "error"}); return; }
+    if (!r.order_count) { UI.toast("No new orders since the last export"); return; }
+    window.location = `/api/tally/batches/${r.batch_id}/download`;
+    _tallyInfo = null;
+    closeReportModal();
+  } catch (_) { UI.toast("Could not make the Tally file", {type: "error"}); }
+  finally { if (btn) btn.disabled = false; }
+}
 function downloadReport() {
   const type = document.getElementById("reportType").value;
+  const fmt = document.getElementById("reportFormat");
+  if (fmt && fmt.value === "xml" && (type === "all" || type === "today") && document.getElementById("reportTallyMode").value === "new") {
+    downloadTallyNew();
+    return;
+  }
   const city = document.getElementById("reportCity").value;
   if (type === "sample") {
     const params = new URLSearchParams();
