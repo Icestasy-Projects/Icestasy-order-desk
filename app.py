@@ -387,7 +387,7 @@ def change_password():
 # Each dashboard tab gets its own bookmarkable/shareable URL, all rendering
 # the same SPA-style template — dashboard.html reads initial_page to open
 # the right tab and pushes further tab switches into the URL client-side.
-DASHBOARD_TABS = ("orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis", "credit-notes")
+DASHBOARD_TABS = ("orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis", "credit-notes", "activity")
 
 
 def _render_dashboard(initial_page):
@@ -1832,6 +1832,20 @@ def api_tally_batch_download(batch_id):
         return jsonify({"ok": False, "error": "No file in that batch"}), 404
     name, data, mimetype = found
     return send_file(io.BytesIO(data), mimetype=mimetype, as_attachment=True, download_name=name)
+
+
+@app.route("/api/admin/audit-log")
+@strict_admin_required
+def api_audit_log():
+    """The Activity page: who changed what, newest first. Admin only."""
+    from audit_viewer import list_audit
+    try:
+        return jsonify(list_audit(kind=request.args.get("kind", "activity"), from_date=request.args.get("from"),
+                                  to_date=request.args.get("to"), q=request.args.get("q"), page=request.args.get("page", 1)))
+    except ValueError:
+        return jsonify({"ok": False, "error": "Check the dates"}), 400
+    except Exception:
+        return jsonify({"ok": False, "error": "Could not load the activity log"}), 500
 
 
 @app.route("/api/cron/tally-batch")
