@@ -432,6 +432,45 @@ def _load_clients_lite() -> list:
     return clients
 
 
+def find_client_duplicate(sb, business_name: str, phone: str | None, gstin: str | None, fssai_no: str | None) -> str | None:
+    """Why this client can't be added: an active client already has the same phone, GSTIN, FSSAI number or name.
+    Returns the message, or None when it is new. Values must already be cleaned with _postgrest_term."""
+    or_parts = []
+    if phone:
+        or_parts.append(f"primary_contact_phone.eq.{phone}")
+    if gstin:
+        or_parts.append(f"gstin.eq.{gstin}")
+    if fssai_no:
+        or_parts.append(f"fssai_no.eq.{fssai_no}")
+    if or_parts:
+        existing = (
+            sb.schema("sales").from_("clients")
+            .select("id, business_name, gstin, fssai_no, primary_contact_phone")
+            .eq("status", "active")
+            .or_(",".join(or_parts))
+            .execute()
+        )
+        if existing.data:
+            dupe = existing.data[0]
+            if gstin and dupe.get("gstin") == gstin:
+                reason = "GSTIN"
+            elif fssai_no and dupe.get("fssai_no") == fssai_no:
+                reason = "FSSAI No"
+            else:
+                reason = "phone number"
+            return f"A client already exists with this {reason}: {dupe['business_name']}"
+    name_check = (
+        sb.schema("sales").from_("clients")
+        .select("id, business_name")
+        .eq("status", "active")
+        .ilike("business_name", business_name)
+        .execute()
+    )
+    if name_check.data:
+        return f"A client already exists with this name: {name_check.data[0]['business_name']}"
+    return None
+
+
 @clears_clients_cache
 def register_client(data: dict, registered_by: int) -> dict:
     sb = _sb()
@@ -445,38 +484,9 @@ def register_client(data: dict, registered_by: int) -> dict:
     if not phone:
         raise ValueError("Phone number is required")
 
-    or_parts = [f"primary_contact_phone.eq.{phone}"]
-    if gstin:
-        or_parts.append(f"gstin.eq.{gstin}")
-    if fssai_no:
-        or_parts.append(f"fssai_no.eq.{fssai_no}")
-
-    existing = (
-        sb.schema("sales").from_("clients")
-        .select("id, business_name, gstin, fssai_no, primary_contact_phone")
-        .eq("status", "active")
-        .or_(",".join(or_parts))
-        .execute()
-    )
-    if existing.data:
-        dupe = existing.data[0]
-        if gstin and dupe.get("gstin") == gstin:
-            reason = "GSTIN"
-        elif fssai_no and dupe.get("fssai_no") == fssai_no:
-            reason = "FSSAI No"
-        else:
-            reason = "phone number"
-        raise ValueError(f"A client already exists with this {reason}: {dupe['business_name']}")
-
-    name_check = (
-        sb.schema("sales").from_("clients")
-        .select("id, business_name")
-        .eq("status", "active")
-        .ilike("business_name", business_name)
-        .execute()
-    )
-    if name_check.data:
-        raise ValueError(f"A client already exists with this name: {name_check.data[0]['business_name']}")
+    clash = find_client_duplicate(sb, business_name, phone, gstin, fssai_no)
+    if clash:
+        raise ValueError(clash)
 
     city = (data.get("city") or "").strip() or None
     row = {

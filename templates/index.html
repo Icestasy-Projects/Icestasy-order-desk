@@ -232,6 +232,13 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
 
   /* Step-back link */
 }
+.cr-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.cr-wait { background: var(--warn-bg); color: var(--warn-fg); }
+.cr-done { background: var(--ok-bg); color: var(--ok-fg); }
+.cr-no { background: var(--bad-bg); color: var(--bad-fg); }
+.cr-item { padding: 10px 0; border-top: 1px solid var(--slate-200); }
+.cr-item:first-child { border-top: 0; }
+.cr-line { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 </style>
 <link rel="stylesheet" href="/static/ui.css?v={{ asset_v }}">
 </head>
@@ -409,7 +416,38 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
           oninput="filterClientDropdown(this.value)">
         <div class="sku-picker-list hidden" id="clientPickerList"></div>
       </div>
-      <div class="opt-muted mt8">New client? Ask your Admin to add them from the Clients tab first.</div>
+      <div class="mt8" id="clientReqWrap">
+        <button type="button" class="btn-ghost btn-sm" id="clientReqToggle" onclick="toggleClientRequest()">Can't find the client? Request a new one</button>
+        <div id="clientReqForm" class="register-form mt8 hidden">
+          <div class="opt-muted">An Admin or Accountant adds the client after checking. You'll see the answer below.</div>
+          <input id="crName" class="search-input mt8" maxlength="150" placeholder="Business name *" autocomplete="off">
+          <input id="crPhone" class="search-input mt8" maxlength="20" inputmode="tel" placeholder="Phone number *" autocomplete="off">
+          <input id="crContact" class="search-input mt8" maxlength="100" placeholder="Contact name" autocomplete="off">
+          <select id="crType" class="search-input mt8">
+            <option value="horeca">HoReCa</option>
+            <option value="retail">Retail</option>
+            <option value="distributor">Distributor</option>
+          </select>
+          <select id="crCity" class="search-input mt8">
+            <option value="">City</option>
+            <option value="Mumbai">Mumbai</option>
+            <option value="Pune">Pune</option>
+            <option value="Delhi">Delhi</option>
+            <option value="Bengaluru">Bengaluru</option>
+            <option value="Hyderabad">Hyderabad</option>
+          </select>
+          <input id="crGstin" class="search-input mt8" maxlength="20" placeholder="GSTIN (optional)" autocomplete="off">
+          <input id="crFssai" class="search-input mt8" maxlength="20" placeholder="FSSAI No (optional)" autocomplete="off">
+          <input id="crEmail" class="search-input mt8" maxlength="120" inputmode="email" placeholder="Email (optional)" autocomplete="off">
+          <input id="crNote" class="search-input mt8" maxlength="500" placeholder="Note for the approver (optional)" autocomplete="off">
+          <div id="crError" class="opt-error mt8 hidden"></div>
+          <div class="btn-group mt8">
+            <button class="btn-primary" id="crSubmit" onclick="submitClientRequest()">Send request</button>
+            <button class="btn-ghost" onclick="toggleClientRequest(false)">Cancel</button>
+          </div>
+        </div>
+        <div id="clientReqList" class="mt8"></div>
+      </div>
       <div id="clientSelectedPill" class="mt8"></div>
 
       <label class="check-row" style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;font-size:13px;color:var(--slate-600)">
@@ -543,6 +581,7 @@ function resetAll() {
   switchOrderMode("form");
   show("step-client");
   loadClientOptions();
+  loadClientRequests();
   clearOrderDraft();
   renderOrderSummary();
 }
@@ -1078,6 +1117,67 @@ function selectBU(bu) {
 // ── STEP 3: Client ───────────────────────────────────────────────────────────
 let _allClientsCache = null;
 let clientOptionsCache = null;
+
+// ── Ask for a new client: an Admin or Accountant approves ────────────────────
+function toggleClientRequest(open) {
+  const form = document.getElementById("clientReqForm");
+  const show = open === undefined ? form.classList.contains("hidden") : open;
+  form.classList.toggle("hidden", !show);
+  document.getElementById("clientReqToggle").classList.toggle("hidden", show);
+  if (show) document.getElementById("crName").focus();
+}
+
+async function submitClientRequest() {
+  const err = document.getElementById("crError"), btn = document.getElementById("crSubmit");
+  const val = id => document.getElementById(id).value.trim();
+  const payload = {
+    business_name: val("crName"), primary_contact_phone: val("crPhone"), primary_contact_name: val("crContact"),
+    client_type: document.getElementById("crType").value, city: document.getElementById("crCity").value,
+    gstin: val("crGstin"), fssai_no: val("crFssai"), email: val("crEmail"), note: val("crNote"),
+  };
+  err.classList.add("hidden");
+  if (!payload.business_name || !payload.primary_contact_phone) {
+    err.textContent = "Business name and phone number are required"; err.classList.remove("hidden"); return;
+  }
+  btn.disabled = true;
+  let res;
+  try {
+    res = await fetch("/api/client-requests", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)}).then(r => r.json());
+  } catch (e) { res = {ok: false, error: "Connection lost. Try again."}; }
+  btn.disabled = false;
+  if (!res.ok) { err.textContent = res.error || "Could not send the request"; err.classList.remove("hidden"); return; }
+  ["crName","crPhone","crContact","crGstin","crFssai","crEmail","crNote"].forEach(id => { document.getElementById(id).value = ""; });
+  document.getElementById("crType").value = "horeca"; document.getElementById("crCity").value = "";
+  toggleClientRequest(false);
+  UI.toast("Request sent. You'll see the answer under the client search.");
+  loadClientRequests();
+}
+
+async function loadClientRequests() {
+  const box = document.getElementById("clientReqList");
+  if (!box) return;
+  let res;
+  try { res = await fetch("/api/client-requests").then(r => r.json()); } catch (e) { return; }
+  if (!res.ok) return;
+  const rows = (res.requests || []).filter(r => r.status === "pending"
+    || (Date.now() - new Date(r.reviewed_at || r.created_at).getTime()) < 14 * 86400000).slice(0, 8);
+  if (!rows.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="step-label">Your client requests</div>` + rows.map(r => {
+    const badge = r.status === "pending" ? `<span class="cr-badge cr-wait">Waiting</span>`
+      : r.status === "approved" ? `<span class="cr-badge cr-done">Added</span>` : `<span class="cr-badge cr-no">Not added</span>`;
+    const more = r.status === "rejected" ? `<div class="opt-muted">${escapeHtml(r.reject_reason || "")}</div>`
+      : r.status === "approved" && r.client_id ? `<button type="button" class="btn-option btn-sm mt8" onclick="useRequestedClient(${Number(r.client_id)})">Order for this client</button>` : "";
+    return `<div class="cr-item"><div class="cr-line"><strong>${escapeHtml(r.business_name)}</strong>${badge}</div>${more}</div>`;
+  }).join("");
+}
+
+async function useRequestedClient(clientId) {
+  _allClientsCache = null;           // the new client is not in the list this page loaded
+  await loadClientOptions();
+  const client = (clientOptionsCache || []).find(c => String(c.id) === String(clientId));
+  if (!client) { alert("This client isn't in your list yet. Search for them by name."); return; }
+  selectClient(client);
+}
 
 async function loadClientOptions() {
   if (!_allClientsCache) {
@@ -1935,6 +2035,7 @@ async function saveEditedOrder(btn, lines, comment) {
   if (isSampleOrder) document.getElementById("sampleBanner").classList.add("visible");
   loadFlavourOptions();  // pre-load with default prices for speed
   await loadClientOptions();
+  loadClientRequests();
   if (isSampleOrder && _preselectedClientId) {
     const client = (clientOptionsCache || []).find(c => String(c.id) === String(_preselectedClientId));
     if (client) {

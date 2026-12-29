@@ -30,6 +30,9 @@ _ROUTES = [
     (None, r"^/api/payments/receipts/(\d+)/bounce$", "Marked receipt #{0} bounced"),
     (None, r"^/api/payments/opening-balances$", "Set opening balances"),
     (None, r"^/api/clients$", "Added a client"),
+    (None, r"^/api/client-requests$", "Asked for a new client to be added"),
+    (None, r"^/api/client-requests/(\d+)/approve$", "Approved client request #{0}"),
+    (None, r"^/api/client-requests/(\d+)/reject$", "Rejected client request #{0}"),
     (None, r"^/api/admin/clients/bulk-delete$", "Deleted clients in bulk"),
     (None, r"^/api/admin/clients/bulk-move$", "Moved clients in bulk"),
     (None, r"^/api/admin/clients/bulk-edit$", "Edited clients in bulk"),
@@ -51,7 +54,7 @@ _ROUTES = [
 ]
 _DB_ACTIONS = {"insert": "Added", "update": "Changed", "delete": "Deleted"}
 _ENTITIES = {
-    "sales.orders": "an order", "sales.clients": "a client", "sales.users": "a team member", "sales.payments": "a payment",
+    "sales.orders": "an order", "sales.clients": "a client", "sales.client_requests": "a client request", "sales.users": "a team member", "sales.payments": "a payment",
     "sales.receipts": "a receipt", "sales.credit_notes": "a credit note", "sales.sku_prices": "a price",
     "sales.scheme_rules": "a scheme rate", "sales.company_settings": "a company setting",
     "sales.tally_vouchers": "a Tally voucher", "sales.tally_export_batches": "a Tally export file",
