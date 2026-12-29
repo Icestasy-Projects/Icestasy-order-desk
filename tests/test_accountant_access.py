@@ -41,8 +41,7 @@ def _status(role, method, url, **kw):
 FINANCE_GET = ["/api/payments/dues", "/api/payments/client/1", "/api/clients/dues", "/api/clients/1/due-detail",
                "/api/credit-notes/summary", "/api/dashboard/orders/1/credit-notes", "/api/dashboard/orders/1/invoice"]
 ADMIN_ONLY = [("POST", "/api/dashboard/orders/1/approve"), ("POST", "/api/dashboard/orders/1/reject"),
-              ("POST", "/api/dashboard/orders/1/mark-paid"), ("GET", "/api/admin/orders/1"), ("PUT", "/api/admin/orders/1"),
-              ("POST", "/api/orders/1/put-on-hold"), ("POST", "/api/payments/receipts/1/confirm"),
+              ("POST", "/api/dashboard/orders/1/mark-paid"), ("POST", "/api/orders/1/put-on-hold"), ("POST", "/api/payments/receipts/1/confirm"),
               ("POST", "/api/payments/receipts/1/bounce"), ("POST", "/api/payments/opening-balances"),
               ("POST", "/api/credit-notes/1/cancel"), ("GET", "/api/scheme/preview"), ("POST", "/api/scheme/issue"),
               ("GET", "/api/team"), ("POST", "/api/team"), ("POST", "/api/admin/skus/1/price"), ("POST", "/api/admin/flavours"),
@@ -78,6 +77,28 @@ def test_others_cannot_issue_credit_notes(role):
 @pytest.mark.parametrize("method,url", ADMIN_ONLY)
 def test_accountant_cannot_do_admin_work(method, url):
     assert _status("accounts", method, url, json={}) == 403
+
+
+@pytest.mark.parametrize("role,ok", [("admin", True), ("accounts", True), ("manager", False), ("mumbai_head", False), ("salesperson", False)])
+def test_who_can_open_and_fix_an_order(role, ok):
+    assert (_status(role, "GET", "/api/admin/orders/1") != 403) is ok
+    assert (_status(role, "PUT", "/api/admin/orders/1", json={}) != 403) is ok
+    assert (_status(role, "GET", "/api/skus") != 403) is (ok or role in ("manager", "mumbai_head"))
+
+
+def test_accountant_gets_the_full_report_window_with_both_formats():
+    page = _client("accounts").get("/orders").data.decode()
+    assert 'id="reportFormat"' in page and "Tally XML" in page and 'value="sample"' in page and 'value="client"' in page
+    assert "const CAN_EDIT_ORDERS = true;" in page
+    sales = _client("salesperson").get("/orders").data.decode()
+    assert "const CAN_EDIT_ORDERS = false;" in sales and 'id="reportFormat"' not in sales
+
+
+def test_accountant_excel_report_reads_every_city(monkeypatch):
+    seen = []
+    monkeypatch.setattr(appmod, "list_dashboard_orders", lambda **kw: seen.append(kw["role"]) or [])
+    _client("accounts").get("/api/dashboard/export")
+    assert seen == ["admin"]
 
 
 def test_accountant_reads_every_city_but_keeps_their_own_role(monkeypatch):

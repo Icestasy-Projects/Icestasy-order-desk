@@ -75,11 +75,7 @@ def test_tally_import_file_download_is_for_admin_and_accountant(role, allowed, m
         assert status == 404 and seen["role"] == "admin"  # an accountant reads every region, like the admin
 
 
-def test_accountant_page_offers_only_the_tally_import_file():
-    html = _client("accounts").get("/orders").data.decode()
-    assert "const TALLY_IMPORT_ONLY = true;" in html and 'onclick="openReportModal()"' in html
-    assert "Tally import file" in html and 'value="sample"' not in html and 'value="client"' not in html
-    admin = _client("admin").get("/orders").data.decode()
-    assert "const TALLY_IMPORT_ONLY = false;" in admin and 'value="sample"' in admin
-    sales = _client("salesperson").get("/orders").data.decode()
-    assert 'onclick="openReportModal()"' not in sales
+def test_report_window_shows_for_admin_and_accountant_only():
+    assert 'onclick="openReportModal()"' in _client("accounts").get("/orders").data.decode()
+    assert 'onclick="openReportModal()"' in _client("admin").get("/orders").data.decode()
+    assert 'onclick="openReportModal()"' not in _client("salesperson").get("/orders").data.decode()

@@ -85,6 +85,7 @@ ACCOUNTANT_ROLE = "accounts"
 # The Accountant works across every city: sees all orders, the Payments tab and credit notes, records receipts and issues
 # credit notes. It never approves, edits or cancels orders, confirms a receipt, runs the scheme or touches prices and staff.
 FINANCE_ROLES = {*BROAD_VIEW_ROLES, ACCOUNTANT_ROLE}      # payments ledger, dues, credit notes (read), invoice PDFs
+ORDER_EDIT_ROLES = {ADMIN_ROLE, ACCOUNTANT_ROLE}            # open and edit an order (lines, payment mode, notes, discount)
 CREDIT_NOTE_ROLES = {ADMIN_ROLE, ACCOUNTANT_ROLE}          # issue credit notes, list and export them all
 
 
@@ -167,6 +168,16 @@ def finance_required(view):
     def wrapped(*args, **kwargs):
         if session.get("role") not in FINANCE_ROLES:
             return jsonify({"error": "forbidden"}), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def order_fixer_required(view):
+    """Fixing an order (opening it and saving changes): admin and accountant."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("role") not in ORDER_EDIT_ROLES:
+            return jsonify({"ok": False, "error": "Only an admin or an accountant can edit an order"}), 403
         return view(*args, **kwargs)
     return wrapped
 
@@ -389,10 +400,10 @@ def _render_dashboard(initial_page):
                             can_manage_clients=role in CLIENT_MANAGER_ROLES,
                             can_view_tally=role in TALLY_VIEW_ROLES,
                             can_upload_tally=role in TALLY_WRITE_ROLES,
-                            tally_import_only=role == ACCOUNTANT_ROLE,
                             is_accountant=role == ACCOUNTANT_ROLE,
                             can_view_payments=role in FINANCE_ROLES,
                             can_use_credit_notes=role in CREDIT_NOTE_ROLES,
+                            can_edit_orders=role in ORDER_EDIT_ROLES,
                             view_only=role in VIEW_ONLY_ROLES,
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
@@ -851,7 +862,7 @@ def api_stock_check():
 
 
 @app.route("/api/admin/orders/<int:order_id>")
-@strict_admin_required
+@order_fixer_required
 def api_get_order_detail(order_id):
     try:
         order = get_order_detail(order_id)
@@ -863,7 +874,7 @@ def api_get_order_detail(order_id):
 
 
 @app.route("/api/admin/orders/<int:order_id>", methods=["PUT"])
-@strict_admin_required
+@order_fixer_required
 def api_update_order(order_id):
     body = request.get_json(force=True)
     try:
@@ -908,7 +919,7 @@ def api_dashboard_export():
     city_filter = request.args.get("city") or None
     role_label = ROLE_LABELS.get(role, role)
     full_name = session.get("full_name") or ""
-    orders = list_dashboard_orders(user_id=session["user_id"], role=role,
+    orders = list_dashboard_orders(user_id=session["user_id"], role=_data_role(),
                                    region=session.get("region", ""))
     if date_from or date_to:
         from reports import _in_range
@@ -986,7 +997,7 @@ def api_dashboard_export_tally_xml():
 def api_export_sample_orders():
     from reports import build_orders_workbook, filter_orders_by_city
     try:
-        orders = list_sample_orders(user_id=session["user_id"], role=session["role"])
+        orders = list_sample_orders(user_id=session["user_id"], role=_data_role())
         date_from = request.args.get("from") or None
         date_to = request.args.get("to") or None
         city_filter = request.args.get("city") or None
@@ -1237,8 +1248,9 @@ def api_reset_team_member_password(staff_id):
 
 
 @app.route("/api/skus")
-@broad_view_required
 def api_skus():
+    if session.get("role") not in BROAD_VIEW_ROLES | ORDER_EDIT_ROLES:  # the order-edit screen picks SKUs from this list
+        return jsonify({"error": "forbidden"}), 403
     from sku_data import ACTIVE_SKUS
     return jsonify({"skus": [{"id": s["id"], "sku_code": s["sku_code"], "flavour_name": s["flavour_name"],
                                "pack_format_name": s["pack_format_name"]} for s in ACTIVE_SKUS]})
