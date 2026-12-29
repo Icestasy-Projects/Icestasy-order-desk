@@ -385,7 +385,7 @@
         </div>
         {% if is_admin or can_view_tally %}
         <div class="page-actions">
-          {% if is_admin %}<button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>{% endif %}
+          {% if is_admin or tally_import_only %}<button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>{% endif %}
           {% if can_view_tally %}<button type="button" class="btn-option btn-with-icon" onclick="openTallyMatch()">Tally</button>{% endif %}
         </div>
         {% endif %}
@@ -699,12 +699,14 @@
 
 <div class="modal-backdrop" id="reportModalBackdrop" onclick="closeReportModal()"></div>
 <div class="modal-box" id="reportModal">
-  <div class="modal-title">Download Report</div>
-  <label class="rpt-label">Report type</label>
+  <div class="modal-title">{% if tally_import_only %}Tally import file{% else %}Download Report{% endif %}</div>
+  <label class="rpt-label">{% if tally_import_only %}Orders{% else %}Report type{% endif %}</label>
   <select id="reportType" class="rpt-input" onchange="onReportTypeChange()">
     <option value="all">All Orders</option>
     <option value="today">Today's Orders</option>
+    {% if not tally_import_only %}
     <option value="sample">New Client / Sample Orders</option>
+    {% endif %}
     {% if is_admin %}
     <option value="client">Client-wise</option>
     {% endif %}
@@ -821,6 +823,7 @@ function icon(name, cls) {
 }
 
 const IS_ADMIN = {{ "true" if is_admin else "false" }};
+const TALLY_IMPORT_ONLY = {{ "true" if tally_import_only else "false" }};
 // Only an admin or an accountant may add, edit, move or delete clients; everyone else sees the list only.
 const CAN_MANAGE_CLIENTS = {{ "true" if can_manage_clients else "false" }};
 // Sales Admin: sees every region, changes nothing. The server refuses every write for this role as well.
@@ -1088,7 +1091,7 @@ function downloadReport() {
     closeReportModal();
     return;
   }
-  const wantXml = !!document.getElementById("reportFormat") && document.getElementById("reportFormat").value === "xml";
+  const wantXml = TALLY_IMPORT_ONLY || (!!document.getElementById("reportFormat") && document.getElementById("reportFormat").value === "xml");
   const params = new URLSearchParams(wantXml ? {} : {type: type === "today" ? "all" : type});
   if (type === "today") {
     const today = new Date().toISOString().slice(0, 10);

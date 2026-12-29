@@ -369,6 +369,7 @@ def _render_dashboard(initial_page):
                             can_manage_clients=role in CLIENT_MANAGER_ROLES,
                             can_view_tally=role in TALLY_VIEW_ROLES,
                             can_upload_tally=role in TALLY_WRITE_ROLES,
+                            tally_import_only=role == "accounts",
                             view_only=role in VIEW_ONLY_ROLES,
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
@@ -917,8 +918,8 @@ def api_dashboard_export():
 @app.route("/api/dashboard/export-tally-xml")
 def api_dashboard_export_tally_xml():
     """Tally XML voucher file(s) for billable orders: one file per Tally company (a zip when several)."""
-    if session.get("role") != ADMIN_ROLE:
-        return jsonify({"ok": False, "error": "Admin only"}), 403
+    if session.get("role") not in TALLY_WRITE_ROLES:
+        return jsonify({"ok": False, "error": "Only an admin or an accountant can download the Tally import file"}), 403
     from reports import filter_orders_by_city, _in_range
     from tally_xml import build_tally_xml_files, tally_city
     from gst_calc import UnsupportedGstRate
@@ -926,7 +927,8 @@ def api_dashboard_export_tally_xml():
     date_from = request.args.get("from") or None
     date_to = request.args.get("to") or None
     city_filter = request.args.get("city") or None
-    orders = list_dashboard_orders(user_id=session["user_id"], role=session["role"],
+    # An accountant works for the whole company: read every region's orders, like the admin.
+    orders = list_dashboard_orders(user_id=session["user_id"], role=ADMIN_ROLE,
                                    region=session.get("region", ""))
     if date_from or date_to:
         orders = [o for o in orders if _in_range(o.get("created_at", ""), date_from, date_to)]
