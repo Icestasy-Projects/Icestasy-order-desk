@@ -152,9 +152,9 @@ def _login(client, role):
         s.update({"user_id": 1, "role": role, "login_at": 9e12, "revalidated_at": 9e12, "must_change_password": False})
 
 
-def test_upload_is_admin_only_and_report_is_view_only(client):
+def test_upload_and_report_are_closed_to_the_sales_side(client):
     data = {"file": (io.BytesIO(EXPORT.encode()), "dayBook.xml"), "company": "Test Co"}
-    _login(client, "accounts")
+    _login(client, "mumbai_head")
     assert client.post("/api/admin/tally/match-upload", data=data, content_type="multipart/form-data").status_code == 403
     _login(client, "salesperson")
     assert client.get("/api/tally/match-report").status_code == 403

@@ -1,6 +1,8 @@
 {
   "version": 2,
-  "regions": ["sin1"],
+  "regions": [
+    "sin1"
+  ],
   "builds": [
     {
       "src": "app.py",
@@ -11,6 +13,12 @@
     {
       "src": "/(.*)",
       "dest": "app.py"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/tally-batch",
+      "schedule": "0 13 * * *"
     }
   ]
 }
