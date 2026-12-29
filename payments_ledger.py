@@ -179,7 +179,7 @@ def client_ledger(client_id: int, role: str | None = None) -> dict:
     as_on = ledger_as_on()
     res = _summarise(_load_inputs([client_id])[client_id], _today_ist(), as_on)
     receipts = (_sb().schema("sales").from_("receipts")
-                .select("id, amount, mode, reference, received_on, bank_credit_date, status, note, created_at")
+                .select("id, amount, mode, reference, received_on, bank_credit_date, status, note, created_at, source")
                 .eq("client_id", client_id).order("received_on", desc=True).order("id", desc=True).execute().data or [])
     return {
         "client_id": client_id, "business_name": client["business_name"],

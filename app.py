@@ -76,7 +76,7 @@ ROLE_LABELS_JSON = json.dumps(ROLE_LABELS)
 # tally_api_key_required below, not by the session-cookie gate every other
 # /api/ route goes through.
 TALLY_API_KEY = os.environ.get("TALLY_API_KEY")
-TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes", "api_tally_vouchers", "api_cron_tally_batch"}
+TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes", "api_tally_vouchers", "api_tally_receipts", "api_cron_tally_batch"}
 CRON_SECRET = os.environ.get("CRON_SECRET")
 # Who may use the Tally panel: admin and accountant work with it, the view-only Sales Admin can look.
 TALLY_WRITE_ROLES = {ADMIN_ROLE, "accounts"}
@@ -1785,6 +1785,7 @@ def api_tally_sales():
 
 
 TALLY_MAX_VOUCHERS = 2000
+TALLY_MAX_RECEIPTS = 500
 TALLY_MAX_UPLOAD = 8 * 1024 * 1024
 
 
@@ -1829,6 +1830,93 @@ def api_tally_match_upload():
                                      company, commit=request.form.get("commit") == "1"))
     except Exception:
         return jsonify({"ok": False, "error": "Could not match the vouchers"}), 500
+
+
+@app.route("/api/tally/receipts", methods=["POST"])
+@tally_api_key_required
+def api_tally_receipts():
+    """The Tally agent sends the Receipt vouchers it read: each becomes a client receipt (see tally_receipts.py)."""
+    from tally_receipts import sync_receipts
+    data = request.get_json(silent=True) or {}
+    rows = data.get("receipts")
+    company = str(data.get("company") or "").strip()
+    if not company or not isinstance(rows, list) or len(rows) > TALLY_MAX_RECEIPTS:
+        return jsonify({"ok": False, "error": f"Send a company and up to {TALLY_MAX_RECEIPTS} receipts"}), 400
+    try:
+        return jsonify(sync_receipts([r for r in rows if isinstance(r, dict)], company, commit=True))
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception:
+        app.logger.exception("tally receipts failed")
+        return jsonify({"ok": False, "error": "Could not save the receipts"}), 500
+
+
+@app.route("/api/admin/tally/receipts-upload", methods=["POST"])
+def api_tally_receipts_upload():
+    """Admin or accountant: upload a Tally Day Book XML; its Receipt vouchers become client receipts. Without commit=1 it only reports."""
+    if session.get("role") not in TALLY_WRITE_ROLES:
+        return jsonify({"ok": False, "error": "Only an admin or an accountant can upload a Tally export"}), 403
+    from tally_agent.tally_register import parse_register_xml
+    from tally_receipts import sync_receipts
+    f = request.files.get("file")
+    company = (request.form.get("company") or "").strip()
+    if not f or not company:
+        return jsonify({"ok": False, "error": "Choose the Tally export file and type the company name as it is in Tally"}), 400
+    raw = f.read(TALLY_MAX_UPLOAD + 1)
+    if len(raw) > TALLY_MAX_UPLOAD:
+        return jsonify({"ok": False, "error": "File too large"}), 413
+    try:
+        rows = [r for r in parse_register_xml(raw) if (r.get("voucher_type") or "").lower().startswith("receipt")]
+    except Exception:
+        return jsonify({"ok": False, "error": "That is not a Tally voucher export (XML)"}), 400
+    if not rows:
+        return jsonify({"ok": False, "error": "No Receipt vouchers were found in that file"}), 400
+    rows = [{**r, "amount": str(r["amount"]) if r["amount"] is not None else None} for r in rows]
+    try:
+        out = None
+        for i in range(0, len(rows), TALLY_MAX_RECEIPTS):
+            part = sync_receipts(rows[i:i + TALLY_MAX_RECEIPTS], company, commit=request.form.get("commit") == "1")
+            if out is None:
+                out = part
+            else:
+                for k, v in part["summary"].items():
+                    out["summary"][k] += v
+                out["review"] = (out["review"] + part["review"])[:100]
+        return jsonify(out)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception:
+        app.logger.exception("tally receipts upload failed")
+        return jsonify({"ok": False, "error": "Could not read the receipts"}), 500
+
+
+@app.route("/api/payments/tally-review")
+def api_tally_receipt_review():
+    """Receipt vouchers from Tally that need a person: an unknown client name, or a payment that may already be entered."""
+    if session.get("role") not in TALLY_VIEW_ROLES:
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    from tally_receipts import list_review
+    try:
+        return jsonify({"ok": True, "items": list_review("open")})
+    except Exception:
+        return jsonify({"ok": False, "items": [], "error": "Could not load the list"}), 500
+
+
+@app.route("/api/payments/tally-review/<int:review_id>/resolve", methods=["POST"])
+def api_tally_receipt_review_resolve(review_id):
+    if session.get("role") not in TALLY_WRITE_ROLES:
+        return jsonify({"ok": False, "error": "Only an admin or an accountant can do this"}), 403
+    from tally_receipts import resolve_review
+    body = request.get_json(silent=True) or {}
+    try:
+        rid = body.get("receipt_id")
+        return jsonify({"ok": True, **resolve_review(review_id, str(body.get("action") or ""), session["user_id"],
+                                                     int(rid) if rid not in (None, "") else None)})
+    except (ValueError, TypeError) as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception:
+        app.logger.exception("tally receipt review failed")
+        return jsonify({"ok": False, "error": "Could not save. Try again."}), 500
 
 
 @app.route("/api/tally/match-report")

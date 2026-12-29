@@ -1,9 +1,10 @@
-"""Icestasy Tally agent: reads sales vouchers from TallyPrime on this machine and sends them to Order Desk, which
-matches each one to its order by the order number in the voucher narration.
+"""Icestasy Tally agent: reads vouchers from TallyPrime on this machine and sends them to Order Desk. Sales vouchers are
+matched to their order by the order number in the voucher narration; Receipt vouchers become client payments.
 
 Needs Python 3.9+ and nothing else installed. Tally must be open with the company loaded and its XML server on
 (F1 Help > Settings > Connectivity > Client/Server configuration: TallyPrime acts as Server, port 9000).
-It only reads from Tally. It sends only vouchers whose narration starts with "Order Desk", over HTTPS, outbound.
+It only reads from Tally. It sends vouchers whose narration starts with "Order Desk" and Receipt vouchers (use
+--no-receipts to skip those), over HTTPS, outbound.
 
   set TALLY_API_KEY=...            (the same key Order Desk holds as TALLY_API_KEY)
   python agent.py --url https://<order desk address> --companies "Company A;Company B" --days 35
@@ -43,9 +44,9 @@ def ask_tally(url: str, body: bytes) -> bytes:
         return resp.read()
 
 
-def send(url: str, key: str, company: str, rows: list):
-    payload = json.dumps({"company": company, "vouchers": rows}).encode("utf-8")
-    req = urllib.request.Request(url.rstrip("/") + "/api/tally/vouchers", data=payload,
+def send(url: str, key: str, company: str, rows: list, path: str = "/api/tally/vouchers", field: str = "vouchers"):
+    payload = json.dumps({"company": company, field: rows}).encode("utf-8")
+    req = urllib.request.Request(url.rstrip("/") + path, data=payload,
                                  headers={"Content-Type": "application/json", "X-API-Key": key})
     with urllib.request.urlopen(req, timeout=120) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -57,6 +58,7 @@ def main():
     ap.add_argument("--companies", required=True, help="Tally company names exactly as in Tally, separated by ;")
     ap.add_argument("--tally", default="http://localhost:9000", help="Tally's XML server (default http://localhost:9000)")
     ap.add_argument("--days", type=int, default=35, help="how many days back to read (default 35)")
+    ap.add_argument("--no-receipts", action="store_true", help="do not send Receipt vouchers (client payments)")
     ap.add_argument("--dry-run", action="store_true", help="read from Tally and show the count, send nothing")
     ap.add_argument("--save-raw", metavar="FILE", help="write Tally's raw answer for the first company to this file")
     args = ap.parse_args()
@@ -72,14 +74,17 @@ def main():
             if args.save_raw and i == 0:
                 with open(args.save_raw, "wb") as f:
                     f.write(raw)
-            rows = [r for r in parse_register_xml(raw) if r["narration"].lower().startswith(PREFIX)]
-            print(f"{company}: {len(rows)} Order Desk vouchers {start} to {end}")
-            if args.dry_run or not rows:
+            everything = parse_register_xml(raw)
+            rows = [r for r in everything if r["narration"].lower().startswith(PREFIX)]
+            receipts = [] if args.no_receipts else [r for r in everything if r["voucher_type"].lower().startswith("receipt")]
+            print(f"{company}: {len(rows)} Order Desk vouchers, {len(receipts)} receipts, {start} to {end}")
+            if args.dry_run:
                 continue
-            payload = [{**r, "amount": str(r["amount"]) if r["amount"] is not None else None} for r in rows]
-            for j in range(0, len(payload), 200):
-                result = send(args.url, key, company, payload[j:j + 200])
-                print("  sent:", json.dumps(result.get("summary", result)))
+            for items, path, field in ((rows, "/api/tally/vouchers", "vouchers"), (receipts, "/api/tally/receipts", "receipts")):
+                payload = [{**r, "amount": str(r["amount"]) if r["amount"] is not None else None} for r in items]
+                for j in range(0, len(payload), 200):
+                    result = send(args.url, key, company, payload[j:j + 200], path, field)
+                    print(f"  sent {field}:", json.dumps(result.get("summary", result)))
         except (urllib.error.URLError, OSError) as e:
             failed = True
             print(f"{company}: could not reach Tally or Order Desk ({e})", file=sys.stderr)

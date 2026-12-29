@@ -511,6 +511,7 @@
       <section class="step">
         <div class="step-label">Payments</div>
         <div class="opt-muted mt8" style="font-size:12px">What each client owes, with the oldest invoices settled first. Click a client to see the statement and record a payment.</div>
+        <div id="tallyReviewNote"></div>
         <div id="duesTotals" class="mt16"></div>
         <input id="duesSearch" class="search-input mt16" type="text"
                placeholder="Search by restaurant or locality…" oninput="handleDuesSearchInput(this.value)">
@@ -809,15 +810,20 @@
   <div class="mt8" style="border-top:1px solid var(--border,#ddd);padding-top:8px"><b>Invoices in Tally</b></div>
   <div class="opt-muted">Tally's voucher number is the invoice number. Vouchers made from the Tally XML export are matched back to their orders by the order number in the narration. The Tally agent sends them on its own; you can also upload a Tally Day Book export (XML).</div>
   <div id="tmReport" class="mt8"><span class="opt-muted">Loading…</span></div>
+  <div class="mt8" style="border-top:1px solid var(--border,#ddd);padding-top:8px"><b>Payments in Tally</b></div>
+  <div class="opt-muted">Receipt vouchers in Tally become client payments on the Payments tab, matched by the client's name. A payment counts as confirmed only when Tally shows a bank date; otherwise it stays "Collected" until an admin confirms it. Vouchers dated before the opening-balance date are skipped. The Tally agent sends them on its own, or upload the Day Book below.</div>
+  <div id="tmReceipts" class="mt8"><span class="opt-muted">Loading…</span></div>
   {% if can_upload_tally %}
   <div class="mt8" style="border-top:1px solid var(--border,#ddd);padding-top:8px">
-    <b>Upload a Tally export</b>
+    <b>Upload a Tally export</b> <span class="opt-muted">(Day Book: invoices and receipts)</span>
     <input type="text" id="tmCompany" class="rpt-input mt8" placeholder="Tally company name, exactly as in Tally">
     <input type="file" id="tmFile" accept=".xml" class="rpt-input mt8">
     <div id="tmError" class="opt-error"></div>
     <div id="tmPreview" class="mt8"></div>
     <button type="button" class="btn-option btn-sm mt8" id="tmCheckBtn" onclick="uploadTallyMatch(false)">Check file</button>
     <button type="button" class="btn-primary btn-sm mt8 hidden" id="tmSaveBtn" onclick="uploadTallyMatch(true)">Save matches</button>
+    <div class="mt8"><button type="button" class="btn-option btn-sm" id="tmRCheckBtn" onclick="uploadTallyReceipts(false)">Check receipts in file</button>
+    <button type="button" class="btn-primary btn-sm hidden" id="tmRSaveBtn" onclick="uploadTallyReceipts(true)">Save receipts</button></div>
   </div>
   {% endif %}
   <button type="button" class="btn-ghost" style="width:100%;margin-top:8px" onclick="closeTallyMatch()">Close</button>
@@ -884,6 +890,8 @@ const CAN_EDIT_ORDERS = {{ "true" if can_edit_orders else "false" }};
 const CAN_MANAGE_CLIENTS = {{ "true" if can_manage_clients else "false" }};
 // Sales Admin: sees every region, changes nothing. The server refuses every write for this role as well.
 const VIEW_ONLY = {{ "true" if view_only else "false" }};
+const CAN_VIEW_TALLY = {{ "true" if can_view_tally else "false" }};
+const CAN_UPLOAD_TALLY = {{ "true" if can_upload_tally else "false" }};
 const CAN_CONFIRM = {{ "true" if role == "admin" else "false" }};   // only an admin confirms or bounces a payment
 const IS_SUPER_ADMIN = {{ "true" if role == "admin" else "false" }};
 const IS_STRICT_ADMIN = {{ "true" if role == 'admin' else "false" }};
@@ -2017,10 +2025,12 @@ function openTallyMatch() {
   document.getElementById("tmError").textContent = "";
   document.getElementById("tmPreview").innerHTML = "";
   document.getElementById("tmSaveBtn").classList.add("hidden");
+  const rsb = document.getElementById("tmRSaveBtn"); if (rsb) rsb.classList.add("hidden");
   document.getElementById("tmBackdrop").classList.add("open");
   document.getElementById("tmModal").classList.add("open");
   loadTallyExport();
   loadTallyReport();
+  loadTallyReview();
 }
 function closeTallyMatch() {
   document.getElementById("tmBackdrop").classList.remove("open");
@@ -2082,6 +2092,65 @@ async function loadTallyReport() {
       (probs ? `<div class="mt8"><b>Needs a look</b></div><table style="width:100%;font-size:12.5px"><thead><tr><th align="left">Voucher</th><th align="left">Date</th><th align="left">Party</th><th align="right">Tally</th><th align="right">App</th><th align="left">Why</th></tr></thead><tbody>${probs}</tbody></table>` : "") +
       (waiting ? `<div class="mt8"><b>Orders not in Tally yet</b> <span class="opt-muted">(pre-GST value)</span></div><table style="width:100%;font-size:12.5px"><thead><tr><th align="left">Order</th><th align="left">Date</th><th align="right">Taxable</th></tr></thead><tbody>${waiting}</tbody></table>` : "");
   } catch (e) { box.innerHTML = '<span class="opt-error">Could not load the report.</span>'; }
+}
+// ── Payments from Tally: Receipt vouchers become client receipts; the odd ones wait here ─────────────
+const _TR_REASON = {party_not_found: "No client has this name", party_ambiguous: "More than one client has this name", possible_duplicate: "May already be entered by hand"};
+async function loadTallyReview() {
+  const box = document.getElementById("tmReceipts");
+  if (!box) return;
+  try {
+    const r = await fetch("/api/payments/tally-review").then(x => x.json());
+    if (!r.ok) { box.innerHTML = `<span class="opt-error">${escapeHtml(r.error || "Could not load.")}</span>`; return; }
+    const items = r.items || [];
+    if (!items.length) { box.innerHTML = `<span class="opt-muted">Nothing to check.</span>`; return; }
+    box.innerHTML = `<div><b>${items.length}</b> receipt${items.length === 1 ? "" : "s"} from Tally need a look</div>` + items.map(v => {
+      const cands = (v.candidates || []).map(c => `<button type="button" class="btn-ghost btn-sm" style="margin:4px 6px 0 0" ${CAN_UPLOAD_TALLY ? "" : "disabled"}
+        onclick="resolveTallyReceipt(${v.id}, 'link', ${c.id})">Same as ${fmt(c.amount)} on ${fmtDay(c.received_on)}${c.reference ? " (" + escapeHtml(c.reference) + ")" : ""}</button>`).join("");
+      return `<div style="padding:8px 0;border-top:1px solid var(--border,#ddd)">
+        <div><b>${escapeHtml(v.party || "(no name)")}</b> · ${fmt(v.amount)} · ${fmtDay(v.voucher_date)} · voucher ${escapeHtml(v.voucher_no)}</div>
+        <div class="opt-muted">${escapeHtml(_TR_REASON[v.reason] || v.reason)}</div>
+        ${CAN_UPLOAD_TALLY ? `<div>${cands}${v.reason === "possible_duplicate" ? `<button type="button" class="btn-option btn-sm" style="margin:4px 6px 0 0" onclick="resolveTallyReceipt(${v.id}, 'add')">It is a new payment</button>` : ""}
+        <button type="button" class="btn-ghost btn-sm" style="margin-top:4px" onclick="resolveTallyReceipt(${v.id}, 'dismiss')">Not a client payment</button></div>` : ""}
+      </div>`;
+    }).join("");
+  } catch (e) { box.innerHTML = '<span class="opt-error">Could not load.</span>'; }
+}
+async function resolveTallyReceipt(id, action, receiptId) {
+  const r = await fetch(`/api/payments/tally-review/${id}/resolve`, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({action, receipt_id: receiptId || null})}).then(x => x.json()).catch(() => ({ok: false, error: "Connection lost. Try again."}));
+  if (!r.ok) { alert(r.error || "Could not save"); return; }
+  loadTallyReview();
+  loadTallyReviewNote();
+  if (typeof loadDues === "function" && document.getElementById("duesList")) loadDues();
+}
+async function loadTallyReviewNote() {
+  const box = document.getElementById("tallyReviewNote");
+  if (!box || !CAN_VIEW_TALLY) return;
+  try {
+    const r = await fetch("/api/payments/tally-review").then(x => x.json());
+    const n = r.ok ? (r.items || []).length : 0;
+    box.innerHTML = n ? `<div class="creq-panel" style="margin-top:12px"><b>${n}</b> receipt${n === 1 ? "" : "s"} from Tally need a look.
+      <button type="button" class="btn-option btn-sm" style="margin-left:8px" onclick="openTallyMatch(event)">Check them</button></div>` : "";
+  } catch (e) { box.innerHTML = ""; }
+}
+async function uploadTallyReceipts(commit) {
+  const err = document.getElementById("tmError"), pv = document.getElementById("tmPreview");
+  err.textContent = ""; pv.innerHTML = "";
+  const f = document.getElementById("tmFile").files[0], company = document.getElementById("tmCompany").value.trim();
+  if (!f || !company) { err.textContent = "Type the Tally company name and choose the export file."; return; }
+  const fd = new FormData(); fd.append("file", f); fd.append("company", company); fd.append("commit", commit ? "1" : "0");
+  document.getElementById("tmRCheckBtn").disabled = true;
+  try {
+    const r = await fetch("/api/admin/tally/receipts-upload", {method: "POST", body: fd}).then(x => x.json());
+    if (!r.ok) { err.textContent = r.error || "Could not read the file."; return; }
+    const s = r.summary, part = (n, t) => n ? `<b>${n}</b> ${t}` : "";
+    pv.innerHTML = `<div>${r.committed ? "Saved. " : "Not saved yet. "}` + [part(s.added, "added"), part(s.linked, "linked to a payment already entered"), part(s.updated, "updated"),
+      part(s.voided, "cancelled in Tally"), part(s.to_check, "to check"), part(s.before_opening, "before the opening date (skipped)"), part(s.unchanged, "already read"),
+      part(s.skipped, "not usable")].filter(Boolean).join(" · ") + `</div>`;
+    document.getElementById("tmRSaveBtn").classList.toggle("hidden", !!r.committed);
+    if (r.committed) { loadTallyReview(); loadTallyReviewNote(); if (document.getElementById("duesList")) loadDues(); }
+  } catch (e) { err.textContent = "Could not upload the file."; }
+  finally { document.getElementById("tmRCheckBtn").disabled = false; }
 }
 async function uploadTallyMatch(commit) {
   const err = document.getElementById("tmError"), pv = document.getElementById("tmPreview");
@@ -2300,6 +2369,7 @@ async function loadDues() {
   const search = document.getElementById("duesSearch");
   if (search) search.value = "";
   renderDuesTable();
+  loadTallyReviewNote();
 }
 
 function handleDuesSearchInput(val) {
@@ -2380,7 +2450,7 @@ function duesDetailHtml(clientId) {
       <thead><tr><th>Received</th><th>Mode</th><th>Reference</th><th>Bank date</th><th class="num">Amount</th><th>Status</th>${CAN_CONFIRM ? "<th></th>" : ""}</tr></thead>
       <tbody>${d.receipts.map(r => `
         <tr><td>${fmtDay(r.received_on)}</td><td>${escapeHtml((PAY_MODES.find(m => m[0] === r.mode) || [0, r.mode])[1])}</td>
-        <td>${escapeHtml(r.reference || "—")}</td><td>${fmtDay(r.bank_credit_date)}</td><td class="num">${fmt(r.amount)}</td>
+        <td>${escapeHtml(r.reference || "—")}${r.source === "tally" ? ` <span class="badge badge-blue">Tally</span>` : ""}</td><td>${fmtDay(r.bank_credit_date)}</td><td class="num">${fmt(r.amount)}</td>
         <td>${receiptStatusBadge(r)}</td>
         ${CAN_CONFIRM ? `<td style="white-space:nowrap">${r.status === "collected" ? `<button class="btn-ghost" style="margin-right:6px" onclick="confirmReceipt(${r.id}, ${clientId}, event)">Confirm</button>` : ""}${r.status !== "bounced" ? `<button class="btn-ghost" onclick="bounceReceipt(${r.id}, ${clientId}, event)">Bounced</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody>
     </table>` : `<div class="opt-muted mt8">No payments recorded yet.</div>`;
