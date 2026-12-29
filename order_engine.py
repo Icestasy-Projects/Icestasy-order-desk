@@ -2341,15 +2341,23 @@ def update_client(client_id: int, data: dict) -> dict:
     return res.data[0]
 
 
+BU_CHUNK = 200  # ids per database call: a long "in (...)" list would overrun the request address limit
+
+
+def _id_chunks(ids: list):
+    for i in range(0, len(ids), BU_CHUNK):
+        yield ids[i:i + BU_CHUNK]
+
+
 @clears_clients_cache
 def bulk_update_clients_city(client_ids: list, city: str) -> int:
     sb = _sb()
     city = (city or "").strip() or None
-    res = sb.schema("sales").from_("clients").update({"city": city}).in_("id", client_ids).execute()
-    return len(res.data) if res.data else 0
-
-
-BU_CHUNK = 200  # ids per database call: a long "in (...)" list would overrun the request address limit
+    changed = 0
+    for chunk in _id_chunks(client_ids):
+        res = sb.schema("sales").from_("clients").update({"city": city}).in_("id", chunk).execute()
+        changed += len(res.data) if res.data else 0
+    return changed
 
 
 @clears_clients_cache
@@ -2378,17 +2386,23 @@ def bulk_set_business_unit(client_ids: list, business_unit: str | None = None) -
 @clears_clients_cache
 def bulk_delete_clients(client_ids: list) -> dict:
     sb = _sb()
-    orders = sb.schema("sales").from_("orders").select("client_id").in_("client_id", client_ids).execute()
-    if orders.data:
-        blocked = sorted({r["client_id"] for r in orders.data})
-        raise ValueError(f"Cannot delete clients with existing orders (client IDs: {blocked})")
-    sample = sb.schema("sales").from_("sample_orders").select("client_id").in_("client_id", client_ids).execute()
-    if sample.data:
-        blocked = sorted({r["client_id"] for r in sample.data})
-        raise ValueError(f"Cannot delete clients with existing sample orders (client IDs: {blocked})")
-    sb.schema("sales").from_("addresses").delete().in_("client_id", client_ids).execute()
-    res = sb.schema("sales").from_("clients").delete().in_("id", client_ids).execute()
-    return {"deleted": len(res.data) if res.data else 0}
+    # Check every client first, so nothing is deleted when any one of them still has orders.
+    blocked_orders, blocked_samples = set(), set()
+    for chunk in _id_chunks(client_ids):
+        orders = sb.schema("sales").from_("orders").select("client_id").in_("client_id", chunk).execute()
+        blocked_orders.update(r["client_id"] for r in (orders.data or []))
+        sample = sb.schema("sales").from_("sample_orders").select("client_id").in_("client_id", chunk).execute()
+        blocked_samples.update(r["client_id"] for r in (sample.data or []))
+    if blocked_orders:
+        raise ValueError(f"Cannot delete clients with existing orders (client IDs: {sorted(blocked_orders)})")
+    if blocked_samples:
+        raise ValueError(f"Cannot delete clients with existing sample orders (client IDs: {sorted(blocked_samples)})")
+    deleted = 0
+    for chunk in _id_chunks(client_ids):
+        sb.schema("sales").from_("addresses").delete().in_("client_id", chunk).execute()
+        res = sb.schema("sales").from_("clients").delete().in_("id", chunk).execute()
+        deleted += len(res.data) if res.data else 0
+    return {"deleted": deleted}
 
 
 def update_address(address_id: int, data: dict) -> dict:
