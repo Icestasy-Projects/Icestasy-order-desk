@@ -89,6 +89,17 @@
 .bulk-btn-delete:hover { background: #dc2626; }
 .bulk-btn-clear { background: rgba(255,255,255,.1); color: rgba(255,255,255,.7); }
 .bulk-btn-clear:hover { background: rgba(255,255,255,.15); color: #fff; }
+.bulk-btn-soft { background: rgba(255,255,255,.14); color: #fff; }
+.bulk-btn-soft:hover { background: rgba(255,255,255,.22); }
+.bulk-select { padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; border: 1.5px solid rgba(255,255,255,.2); background: transparent; color: #fff; max-width: 190px; }
+.bulk-select option { color: #0f172a; }
+.fix-box { margin: 0 0 12px; }
+.fix-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.fix-row .fix-title { font-size: 12.5px; color: var(--slate-500); margin-right: 2px; }
+.fix-chip { padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; border: 1.5px solid var(--slate-200); background: var(--white, #fff); color: var(--slate-900); cursor: pointer; white-space: nowrap; }
+.fix-chip:hover { border-color: var(--brand); }
+.fix-chip.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.fix-help { margin-top: 8px; font-size: 13px; color: var(--slate-500); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .option-btn.client-selected { border-color: var(--brand); background: var(--brand-soft); }
 
 /* ── MIS Tab ─────────────────────────────────────────────────── */
@@ -444,6 +455,7 @@
       <section class="page-body">
         <div id="clientRequestsBox"></div>
         <div id="addClientFormBox"></div>
+        <div id="clientFixBox" class="fix-box"></div>
         <div id="clientsList" class="option-list list-card"></div>
         <div id="bulkActionBar" class="bulk-action-bar hidden">
           <span class="bulk-count" id="bulkCount">0</span>
@@ -456,6 +468,11 @@
             <button class="bulk-city-chip" onclick="pickBulkCity(this,'Bengaluru')">Bengaluru</button>
             <button class="bulk-city-chip" onclick="pickBulkCity(this,'Hyderabad')">Hyderabad</button>
           </div>
+          <div class="bulk-sep"></div>
+          <span class="bulk-label">Business unit</span>
+          <select id="bulkBU" class="bulk-select" aria-label="Business unit to set"></select>
+          <button class="bulk-btn bulk-btn-soft" onclick="bulkSetBU()">Set</button>
+          <button class="bulk-btn bulk-btn-soft" onclick="bulkConfirmBU()" title="Keep each client's business unit and mark it as checked (only guessed ones change)">Confirm as shown</button>
           <div class="bulk-sep"></div>
           <button class="bulk-btn bulk-btn-delete" onclick="bulkDeleteClients()">Delete</button>
           <button class="bulk-btn bulk-btn-clear" onclick="clearSelection()" style="margin-left:auto">Clear</button>
@@ -2073,6 +2090,7 @@ async function rejectOrder(orderId) {
 let clientsData = [];
 let clientSearchQuery = "";
 let clientGstFilter = "all";
+let clientFixFilter = "all";   // "Needs attention" filter on the Clients page (admin / accountant only)
 let expandedClient = null;
 const CLIENTS_PAGE_SIZE = 50;
 let clientsPage = 1;
@@ -2780,6 +2798,76 @@ function renderClientGstFilterTabs() {
   `).join("");
 }
 
+// ── "Needs attention": client records that make Tally export or the Sales MIS unreliable ──────────────────
+const CLIENT_FIXES = [
+  ["no_city", "No city", "No city is known for these clients, so Tally exports file them under Rest of India. Open one to set its city, or select several and use Move to."],
+  ["gst_no_gstin", "GST registered, no GSTIN", "These clients are marked GST registered but have no GSTIN, so Tally invoices will be wrong. Open one and add the GSTIN, or mark it unregistered."],
+  ["gst_unknown", "GST status unknown", "Nobody has said whether these clients are GST registered. Open one: adding a GSTIN makes it registered, leaving it empty makes it unregistered."],
+  ["no_bu", "No business unit", "These clients are missing from the Sales MIS. Select them and pick a business unit, or open one to set it."],
+  ["bu_guess", "Business unit guessed", "The unit was guessed from the client's city (every one defaults to B2B) and nobody has checked it. Select the ones that are wrong and set their unit, then confirm the rest."],
+];
+function clientProblems(c) {
+  const out = [];
+  if (c.city === "Unassigned" || !(c.city || "").trim()) out.push("no_city");
+  if (c.gst_status === "registered" && !(c.gstin || "").trim()) out.push("gst_no_gstin");
+  if (c.gst_status === "unknown") out.push("gst_unknown");
+  if (!c.business_unit) out.push("no_bu");
+  else if (c.business_unit_source === "city_default") out.push("bu_guess");
+  return out;
+}
+function setClientFixFilter(v) { clientFixFilter = v; clientsPage = 1; expandedClient = null; renderClients(); }
+function renderClientFixBox(rows) {
+  const box = document.getElementById("clientFixBox");
+  if (!box) return;
+  if (!CAN_MANAGE_CLIENTS) { box.innerHTML = ""; return; }
+  const counts = {};
+  rows.forEach(c => clientProblems(c).forEach(k => { counts[k] = (counts[k] || 0) + 1; }));
+  const shown = CLIENT_FIXES.filter(([k]) => counts[k]);
+  if (clientFixFilter !== "all" && !counts[clientFixFilter]) clientFixFilter = "all";   // the last one was fixed
+  if (!shown.length) { box.innerHTML = `<div class="fix-help">Every client has a city, a GST status and a confirmed business unit.</div>`; return; }
+  const chips = shown.map(([k, label]) =>
+    `<button type="button" class="fix-chip ${clientFixFilter === k ? "active" : ""}" onclick="setClientFixFilter('${k}')">${escapeHtml(label)} (${counts[k]})</button>`).join("");
+  const cur = CLIENT_FIXES.find(([k]) => k === clientFixFilter);
+  const help = cur ? `<div class="fix-help"><span>${escapeHtml(cur[2])}</span>
+      ${cur[0] === "bu_guess" ? `<button type="button" class="btn-option btn-sm" onclick="confirmShownGuesses()">Confirm all ${counts.bu_guess} as shown</button>` : ""}
+      <button type="button" class="btn-option btn-sm" onclick="setClientFixFilter('all')">Show all clients</button></div>` : "";
+  box.innerHTML = `<div class="fix-row"><span class="fix-title">Needs attention</span>${chips}</div>${help}`;
+}
+async function _bulkBU(ids, bu, confirmText) {
+  if (!ids.length) return;
+  if (!await UI.confirm(confirmText)) return;
+  let res;
+  try {
+    res = await fetch("/api/admin/clients/bulk-business-unit", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(bu ? { client_ids: ids, business_unit: bu } : { client_ids: ids }),
+    }).then(r => r.json());
+  } catch (e) { alert("Could not reach the server. Nothing was changed."); return; }
+  if (!res.ok) { alert(res.error || "Could not update the clients"); return; }
+  const set = new Set(ids);
+  clientsData.forEach(c => {
+    if (!set.has(c.id)) return;
+    if (bu) { c.business_unit = bu; c.business_unit_source = "manual"; }
+    else if (c.business_unit && c.business_unit_source === "city_default") c.business_unit_source = "manual";
+  });
+  selectedClients.clear(); updateBulkBar(); renderClients();
+  alert(`Updated ${res.updated} client${res.updated === 1 ? "" : "s"}`);
+}
+function bulkSetBU() {
+  const bu = document.getElementById("bulkBU").value;
+  if (!bu) { alert("Choose a business unit first"); return; }
+  const ids = [...selectedClients];
+  _bulkBU(ids, bu, `Set the business unit of ${ids.length} client${ids.length === 1 ? "" : "s"} to ${bu}?`);
+}
+function bulkConfirmBU() {
+  const ids = [...selectedClients];
+  _bulkBU(ids, null, `Confirm the business unit of ${ids.length} selected client${ids.length === 1 ? "" : "s"} as shown? Only guessed units change; ones already checked stay as they are.`);
+}
+function confirmShownGuesses() {
+  const ids = (window._clientFilteredIds || []);
+  _bulkBU(ids, null, `Confirm the business unit of all ${ids.length} listed clients as shown?\n\nDo this only after checking the list: you can still change any one afterwards.`);
+}
+
 function renderClients() {
   renderClientGstFilterTabs();
   const box = document.getElementById("clientsList");
@@ -2789,8 +2877,10 @@ function renderClients() {
   }
   const q = clientSearchQuery;
   const inBU = clientsData.filter(c => _cityInBU(c.city));
-  const byGst = clientGstFilter === "all" ? inBU : inBU.filter(c =>
+  const byGst0 = clientGstFilter === "all" ? inBU : inBU.filter(c =>
     (c.gst_status === "registered" || c.gst_status === "unregistered" ? c.gst_status : "unknown") === clientGstFilter);
+  renderClientFixBox(inBU);
+  const byGst = clientFixFilter === "all" || !CAN_MANAGE_CLIENTS ? byGst0 : byGst0.filter(c => clientProblems(c).includes(clientFixFilter));
   const filtered = !q ? byGst : byGst.filter(c =>
     (c.business_name || "").toLowerCase().includes(q) ||
     (c.primary_contact_name || "").toLowerCase().includes(q) ||
@@ -2932,7 +3022,12 @@ function clearSelection() {
   renderClients();
 }
 
+function _fillBulkBU() {
+  const el = document.getElementById("bulkBU");
+  if (el && !el.options.length) el.innerHTML = `<option value="">Choose…</option>` + BUSINESS_UNITS.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("");
+}
 function updateBulkBar() {
+  _fillBulkBU();
   const bar = document.getElementById("bulkActionBar");
   if (!bar) return;
   if (selectedClients.size) {
