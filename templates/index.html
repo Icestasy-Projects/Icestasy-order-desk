@@ -351,6 +351,7 @@ input.qty-val::-webkit-inner-spin-button, input.qty-val::-webkit-outer-spin-butt
 
     <!-- STEP 0: Paste / Form -->
     <section class="step hidden" id="step-paste">
+      <div id="lastOrderBox" class="summary-box hidden" style="padding:14px;margin-bottom:14px"></div>
       <div class="tab-bar-flat" id="orderModeTabs">
         <button class="tab-btn-flat" id="orderModeTab-paste" onclick="switchOrderMode('paste')">Paste Message</button>
         <button class="tab-btn-flat active" id="orderModeTab-form" onclick="switchOrderMode('form')">Fill Form</button>
@@ -825,6 +826,7 @@ function addSkuToOrder(skuId) {
   closeAllSkuDropdowns();
   document.getElementById("skuSearchInput").value = "";
   renderFormItemRows();
+  renderLastOrder();
   renderOrderSummary();
   saveOrderDraft();
 }
@@ -845,6 +847,7 @@ function addFormItemRow() {
 function removeFormItemRow(idx) {
   formItemRows.splice(idx, 1);
   renderFormItemRows();
+  renderLastOrder();
   renderOrderSummary();
   saveOrderDraft();
 }
@@ -1232,6 +1235,7 @@ function placeSeparateOrder() {
   hide("step-today");
   if (state.items.some(i => !i.not_found && i.resolved_sku)) { showConfirm(); return; }   // late warning: carry on
   show("step-paste");
+  loadLastOrder();
   renderFormatButtons();
   renderFormItemRows();
   renderOrderSummary();
@@ -1244,11 +1248,64 @@ function backFromToday() {
   _returningToConfirmFromClient = false;
 }
 
+// ── Repeat last order: start from what this client ordered last time ─────────
+async function loadLastOrder() {
+  const box = document.getElementById("lastOrderBox");
+  if (!box) return;
+  state.lastOrder = null;
+  box.classList.add("hidden");
+  if (isSampleOrder || !state.client || state.editOrder) return;
+  const clientId = state.client.id;
+  let res;
+  try { res = await fetch(`/api/clients/${Number(clientId)}/last-order`).then(r => r.json()); }
+  catch (e) { return; }   // never block ordering because this lookup failed
+  if (!res.ok || !res.order || !state.client || state.client.id !== clientId) return;
+  state.lastOrder = res.order;
+  renderLastOrder();
+}
+
+function renderLastOrder() {
+  const box = document.getElementById("lastOrderBox"), o = state.lastOrder;
+  const hasItems = formItemRows.some(r => r.skuId) || state.items.length > 0;
+  if (!box || !o || hasItems || state.editOrder) { if (box) box.classList.add("hidden"); return; }
+  const day = new Date(o.created_at).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata"});
+  const lines = o.lines.map(l => `<li>${Number(l.quantity)} × ${escapeHtml(l.flavour_name)} ${escapeHtml(l.format_name)}</li>`).join("");
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+      <strong>Last order</strong><span class="opt-muted">${escapeHtml(day)} · ${escapeHtml(o.order_no)}</span></div>
+    <ul class="done-lines" style="margin:8px 0 14px">${lines}</ul>
+    <button class="btn-primary" onclick="repeatLastOrder()">Repeat this order</button>
+    <div class="opt-muted" style="margin-top:6px">Today's prices apply. You can change anything before placing it.</div>`;
+  box.classList.remove("hidden");
+}
+
+async function repeatLastOrder() {
+  const o = state.lastOrder;
+  if (!o) return;
+  const options = await loadFlavourOptions((state.client && state.client.price_region) || "default");
+  const live = new Set((options || []).map(s => String(s.id)));
+  const kept = o.lines.filter(l => live.has(String(l.sku_id)));
+  const dropped = o.lines.filter(l => !live.has(String(l.sku_id)));
+  if (!kept.length) { alert("None of the items on the last order are available any more."); return; }
+  formItemRows = kept.map(l => ({skuId: String(l.sku_id), qty: Math.max(1, Math.round(Number(l.quantity)))}));
+  const formats = new Set(formItemRows.map(r => (options.find(s => String(s.id) === r.skuId) || {}).pack_format_id));
+  selectedPackFormat = formats.size === 1 ? [...formats][0] : null;
+  state.items = [];
+  document.getElementById("lastOrderBox").classList.add("hidden");
+  await switchOrderMode("form");
+  renderOrderSummary();
+  saveOrderDraft();
+  if (dropped.length) {
+    UI.toast(`Not available any more, so left out: ${dropped.map(l => l.flavour_name + " " + l.format_name).join(", ")}`);
+  }
+}
+
 async function proceedFromClientStep(region) {
   if (!region) region = (state.client && state.client.price_region) || "default";
   hide("step-client");
   if (!state.editOrder && await showTodayOffer()) { saveOrderDraft(); return; }
   show("step-paste");
+  loadLastOrder();
   renderFormatButtons();
   renderFormItemRows();
   repriceCartItems(region);
@@ -1291,6 +1348,8 @@ const INDIA_STATES = ["Maharashtra","Gujarat","Karnataka","Delhi","Tamil Nadu","
 
 function changeClient() {
   _returningToConfirmFromClient = true;
+  state.lastOrder = null;
+  { const lo = document.getElementById("lastOrderBox"); if (lo) lo.classList.add("hidden"); }
   state.client = null;
   state.editOrder = null;
   state.seenToday = [];
