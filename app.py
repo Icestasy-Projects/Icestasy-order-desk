@@ -76,7 +76,11 @@ ROLE_LABELS_JSON = json.dumps(ROLE_LABELS)
 # tally_api_key_required below, not by the session-cookie gate every other
 # /api/ route goes through.
 TALLY_API_KEY = os.environ.get("TALLY_API_KEY")
-TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes", "api_tally_vouchers"}
+TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes", "api_tally_vouchers", "api_cron_tally_batch"}
+CRON_SECRET = os.environ.get("CRON_SECRET")
+# Who may use the Tally panel: admin and accountant work with it, the view-only Sales Admin can look.
+TALLY_WRITE_ROLES = {ADMIN_ROLE, "accounts"}
+TALLY_VIEW_ROLES = {*TALLY_WRITE_ROLES, *VIEW_ONLY_ROLES}
 
 
 @lru_cache(maxsize=1)
@@ -363,8 +367,8 @@ def _render_dashboard(initial_page):
                             is_admin=role in BROAD_VIEW_ROLES,
                             can_view_team=role in BROAD_VIEW_ROLES,
                             can_manage_clients=role in CLIENT_MANAGER_ROLES,
-                            can_view_tally=role in {ADMIN_ROLE, *VIEW_ONLY_ROLES},
-                            can_upload_tally=role == ADMIN_ROLE,
+                            can_view_tally=role in TALLY_VIEW_ROLES,
+                            can_upload_tally=role in TALLY_WRITE_ROLES,
                             view_only=role in VIEW_ONLY_ROLES,
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
@@ -1690,8 +1694,8 @@ def api_tally_vouchers():
 @app.route("/api/admin/tally/match-upload", methods=["POST"])
 def api_tally_match_upload():
     """Admin: upload a Tally Day Book / voucher register XML export. Without commit=1 it only shows what would match."""
-    if session.get("role") != ADMIN_ROLE:
-        return jsonify({"ok": False, "error": "Admin only"}), 403
+    if session.get("role") not in TALLY_WRITE_ROLES:
+        return jsonify({"ok": False, "error": "Only an admin or an accountant can upload a Tally export"}), 403
     from tally_agent.tally_register import parse_register_xml
     from tally_sync import sync_vouchers
     f = request.files.get("file")
@@ -1716,14 +1720,95 @@ def api_tally_match_upload():
 
 @app.route("/api/tally/match-report")
 def api_tally_match_report():
-    # Every company's vouchers and unbilled orders, so only the admin and the view-only Sales Admin, not region heads.
-    if session.get("role") not in {ADMIN_ROLE, *VIEW_ONLY_ROLES}:
+    # Every company's vouchers and unbilled orders, so not for region heads or the sales team.
+    if session.get("role") not in TALLY_VIEW_ROLES:
         return jsonify({"error": "forbidden"}), 403
     from tally_sync import match_report
     try:
         return jsonify(match_report(company=request.args.get("company") or None))
     except Exception:
         return jsonify({"ok": False, "error": "Could not load the Tally match report"}), 500
+
+
+def _tally_roles_required(roles):
+    def deco(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if session.get("role") not in roles:
+                return jsonify({"ok": False, "error": "Not allowed"}), 403
+            return view(*args, **kwargs)
+        return wrapped
+    return deco
+
+
+@app.route("/api/tally/batches")
+@_tally_roles_required(TALLY_VIEW_ROLES)
+def api_tally_batches():
+    from tally_batches import overview
+    from mailer import mail_configured
+    try:
+        return jsonify({**overview(), "mail_configured": mail_configured(),
+                        "can_change": session.get("role") in TALLY_WRITE_ROLES})
+    except Exception:
+        return jsonify({"ok": False, "error": "Could not load the Tally export"}), 500
+
+
+@app.route("/api/tally/batches", methods=["POST"])
+@_tally_roles_required(TALLY_WRITE_ROLES)
+def api_tally_batch_create():
+    """Make the Tally file for every order waiting now."""
+    from tally_batches import create_batch
+    result = create_batch(session.get("user_id"), "manual")
+    return jsonify(result), (200 if result.get("ok") else 422)
+
+
+@app.route("/api/tally/export-since", methods=["POST"])
+@_tally_roles_required(TALLY_WRITE_ROLES)
+def api_tally_export_since():
+    """Orders created before this day are never put in a Tally batch (they are already in Tally)."""
+    from tally_batches import set_export_since
+    try:
+        d = date.fromisoformat(str((request.get_json(silent=True) or {}).get("since") or "")[:10])
+    except ValueError:
+        return jsonify({"ok": False, "error": "Choose a date"}), 400
+    set_export_since(d)
+    return jsonify({"ok": True, "since": d.isoformat()})
+
+
+@app.route("/api/tally/batches/<int:batch_id>/download")
+@_tally_roles_required(TALLY_VIEW_ROLES)
+def api_tally_batch_download(batch_id):
+    from tally_batches import batch_download
+    import io
+    found = batch_download(batch_id)
+    if not found:
+        return jsonify({"ok": False, "error": "No file in that batch"}), 404
+    name, data, mimetype = found
+    return send_file(io.BytesIO(data), mimetype=mimetype, as_attachment=True, download_name=name)
+
+
+@app.route("/api/cron/tally-batch")
+def api_cron_tally_batch():
+    """Called once a day by the Vercel scheduler (vercel.json). Makes the day's batch and sends the notice."""
+    sent = request.headers.get("Authorization", "")
+    if not CRON_SECRET or not hmac.compare_digest(sent.encode(), f"Bearer {CRON_SECRET}".encode()):
+        return jsonify({"error": "unauthorized"}), 401
+    from tally_batches import create_batch, changed_after_export, notice_text
+    from mailer import send_mail
+    result = create_batch(None, "auto")
+    try:
+        changed = changed_after_export()
+    except Exception:
+        changed = []
+    subject, body = notice_text(result, os.environ.get("APP_BASE_URL", ""), changed)
+    status = send_mail(subject, body)
+    if result.get("batch_id"):
+        try:
+            from order_engine import _sb
+            _sb().schema("sales").from_("tally_export_batches").update({"mail_status": status}).eq("id", result["batch_id"]).execute()
+        except Exception:
+            pass
+    return jsonify({"ok": result.get("ok", False), "orders": result.get("order_count", 0), "mail": status})
 
 
 if __name__ == "__main__":

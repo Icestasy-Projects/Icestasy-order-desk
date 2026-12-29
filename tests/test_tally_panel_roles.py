@@ -35,19 +35,19 @@ def _upload():
     return {"data": {"file": (io.BytesIO(b"<ENVELOPE/>"), "a.xml"), "company": "Test Co"}, "content_type": "multipart/form-data"}
 
 
-@pytest.mark.parametrize("role", ["accounts", "manager", "mumbai_head", "delhi_head", "salesperson"])
-def test_only_the_admin_can_upload_a_tally_export(role):
+@pytest.mark.parametrize("role", ["manager", "mumbai_head", "delhi_head", "salesperson"])
+def test_only_admin_and_accountant_can_upload_a_tally_export(role):
     assert _client(role).post("/api/admin/tally/match-upload", **_upload()).status_code == 403
 
 
-@pytest.mark.parametrize("role,allowed", [("admin", True), ("manager", True), ("accounts", False),
+@pytest.mark.parametrize("role,allowed", [("admin", True), ("manager", True), ("accounts", True),
                                           ("mumbai_head", False), ("delhi_head", False), ("salesperson", False)])
-def test_tally_match_report_is_for_admin_and_sales_admin_only(role, allowed):
+def test_tally_match_report_is_for_admin_accountant_and_sales_admin(role, allowed):
     assert (_client(role).get("/api/tally/match-report").status_code == 200) is allowed
 
 
 @pytest.mark.parametrize("role,sees_button,sees_upload,manages", [
-    ("admin", True, True, "true"), ("manager", True, False, "false"), ("accounts", False, False, "true"),
+    ("admin", True, True, "true"), ("manager", True, False, "false"), ("accounts", True, True, "true"),
     ("mumbai_head", False, False, "false")])
 def test_page_shows_only_what_the_role_may_use(role, sees_button, sees_upload, manages):
     html = _client(role).get("/clients").data.decode()

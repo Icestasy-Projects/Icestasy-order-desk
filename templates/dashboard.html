@@ -383,10 +383,10 @@
           <h1 class="page-title">Orders</h1>
           
         </div>
-        {% if is_admin %}
+        {% if is_admin or can_view_tally %}
         <div class="page-actions">
-          <button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>
-          {% if can_view_tally %}<button type="button" class="btn-option btn-with-icon" onclick="openTallyMatch()">Tally invoices</button>{% endif %}
+          {% if is_admin %}<button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>{% endif %}
+          {% if can_view_tally %}<button type="button" class="btn-option btn-with-icon" onclick="openTallyMatch()">Tally</button>{% endif %}
         </div>
         {% endif %}
       </section>
@@ -750,7 +750,9 @@
 
 <div class="modal-backdrop" id="tmBackdrop" onclick="closeTallyMatch()"></div>
 <div class="modal-box" id="tmModal" style="width:min(760px, calc(100vw - 24px)); max-height:86vh; overflow:auto;">
-  <div class="modal-title">Tally invoices</div>
+  <div class="modal-title">Tally</div>
+  <div id="tmExport"><span class="opt-muted">Loading…</span></div>
+  <div class="mt8" style="border-top:1px solid var(--border,#ddd);padding-top:8px"><b>Invoices in Tally</b></div>
   <div class="opt-muted">Tally's voucher number is the invoice number. Vouchers made from the Tally XML export are matched back to their orders by the order number in the narration. The Tally agent sends them on its own; you can also upload a Tally Day Book export (XML).</div>
   <div id="tmReport" class="mt8"><span class="opt-muted">Loading…</span></div>
   {% if can_upload_tally %}
@@ -1873,6 +1875,7 @@ function openTallyMatch() {
   document.getElementById("tmSaveBtn").classList.add("hidden");
   document.getElementById("tmBackdrop").classList.add("open");
   document.getElementById("tmModal").classList.add("open");
+  loadTallyExport();
   loadTallyReport();
 }
 function closeTallyMatch() {
@@ -1880,6 +1883,44 @@ function closeTallyMatch() {
   document.getElementById("tmModal").classList.remove("open");
 }
 const _TM_LABEL = {matched: "Matched", amount_mismatch: "Amount differs", duplicate: "Second voucher for an order", unmatched: "No matching order", cancelled: "Cancelled in Tally"};
+async function loadTallyExport() {
+  const box = document.getElementById("tmExport");
+  try {
+    const r = await fetch("/api/tally/batches").then(x => x.json());
+    if (!r.ok) { box.innerHTML = `<span class="opt-error">${escapeHtml(r.error || "Could not load.")}</span>`; return; }
+    const city = Object.entries(r.waiting_by_city || {}).map(([k, v]) => `${escapeHtml(k)} ${v}`).join(", ");
+    const sinceRow = r.since
+      ? `<div class="opt-muted">Orders created from <b>${escapeHtml(r.since)}</b> onwards are exported.${r.can_change ? ` <a href="#" onclick="setTallySince(event)">Change</a>` : ""}</div>`
+      : `<div class="opt-error">Set the start date first, so orders already in Tally are not sent again.${r.can_change ? ` <a href="#" onclick="setTallySince(event)">Set date</a>` : ""}</div>`;
+    const rows = (r.batches || []).map(b => `<tr><td>${escapeHtml(String(b.created_at).slice(0, 16).replace("T", " "))}</td><td>${b.trigger === "auto" ? "Daily" : "Manual"}</td><td align="right">${b.order_count}</td><td>${escapeHtml(b.mail_status || "")}</td><td>${b.order_count ? `<a href="/api/tally/batches/${b.id}/download">Download</a>` : ""}</td></tr>`).join("");
+    box.innerHTML = `<b>Export to Tally</b>
+      <div class="opt-muted">Each order goes into one file only, so nothing is imported twice. A file is made every evening${r.mail_configured ? " and a notice is mailed" : " (mail is not set up yet)"}.</div>
+      ${sinceRow}
+      <div class="mt8"><b>${r.waiting}</b> order${r.waiting === 1 ? "" : "s"} waiting${city ? ` (${city})` : ""}
+        ${r.can_change && r.since ? `<button type="button" class="btn-primary btn-sm" style="margin-left:8px" id="tmMakeBtn" onclick="makeTallyBatch()" ${r.waiting ? "" : "disabled"}>Make file now</button>` : ""}</div>
+      <div id="tmMakeMsg" class="opt-muted"></div>
+      ${(r.changed_after_export || []).length ? `<div class="opt-error mt8">Changed after they were sent to Tally, check by hand: ${escapeHtml(r.changed_after_export.slice(0, 15).join(", "))}</div>` : ""}
+      ${rows ? `<table style="width:100%;font-size:12.5px;margin-top:8px"><thead><tr><th align="left">Made</th><th align="left">Type</th><th align="right">Orders</th><th align="left">Mail</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}`;
+  } catch (e) { box.innerHTML = '<span class="opt-error">Could not load.</span>'; }
+}
+async function makeTallyBatch() {
+  const btn = document.getElementById("tmMakeBtn"), msg = document.getElementById("tmMakeMsg");
+  btn.disabled = true; msg.textContent = "Making the file…";
+  try {
+    const r = await fetch("/api/tally/batches", {method: "POST"}).then(x => x.json());
+    if (!r.ok) { msg.innerHTML = `<span class="opt-error">${escapeHtml(r.error || "Could not make the file.")}</span>`; btn.disabled = false; return; }
+    if (r.batch_id && r.order_count) window.location = `/api/tally/batches/${r.batch_id}/download`;
+    await loadTallyExport();
+  } catch (e) { msg.textContent = "Could not make the file."; btn.disabled = false; }
+}
+async function setTallySince(ev) {
+  ev.preventDefault();
+  const v = prompt("Export orders created from this date onwards (YYYY-MM-DD). Orders before it are already in Tally.", new Date().toISOString().slice(0, 10));
+  if (!v) return;
+  const r = await fetch("/api/tally/export-since", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({since: v.trim()})}).then(x => x.json());
+  if (!r.ok) { alert(r.error || "Could not save the date"); return; }
+  loadTallyExport();
+}
 async function loadTallyReport() {
   const box = document.getElementById("tmReport");
   try {
