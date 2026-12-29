@@ -89,7 +89,7 @@
 .bulk-btn-delete:hover { background: #dc2626; }
 .bulk-btn-clear { background: rgba(255,255,255,.1); color: rgba(255,255,255,.7); }
 .bulk-btn-clear:hover { background: rgba(255,255,255,.15); color: #fff; }
-.client-checkbox { width: 16px; height: 16px; cursor: pointer; flex-shrink: 0; accent-color: var(--brand, #3b82f6); }
+.option-btn.client-selected { border-color: var(--brand); background: var(--brand-soft); }
 
 /* ── MIS Tab ─────────────────────────────────────────────────── */
 .mis-toolbar {
@@ -1858,6 +1858,7 @@ let clientGstFilter = "all";
 let expandedClient = null;
 const CLIENTS_PAGE_SIZE = 50;
 let clientsPage = 1;
+let clientSelectMode = false;
 const selectedClients = new Set();
 
 // ── Bulk client import (preview first, then import in batches) ─────────────
@@ -2368,13 +2369,12 @@ function clientRowHtml(c) {
     ? `<span class="badge badge-gray" title="Confirmed Unregistered/Consumer">Unregistered</span>` : "";
   const checked = selectedClients.has(c.id) ? "checked" : "";
   return `
-    <div class="option-btn" data-client-id="${c.id}" style="cursor:${CAN_MANAGE_CLIENTS ? "pointer" : "default"};display:flex;align-items:center;gap:8px">
-      ${CAN_MANAGE_CLIENTS ? `<input type="checkbox" class="client-checkbox" ${checked} onclick="event.stopPropagation(); toggleSelectClient(${c.id})" title="Select">` : ""}
-      <div style="flex:1;display:flex;align-items:center;justify-content:space-between" ${CAN_MANAGE_CLIENTS ? `onclick="toggleClient(${c.id})"` : ""}>
+    <div class="option-btn${checked ? " client-selected" : ""}" data-client-id="${c.id}" style="cursor:${CAN_MANAGE_CLIENTS ? "pointer" : "default"};display:flex;align-items:center;gap:8px">
+      <div style="flex:1;display:flex;align-items:center;justify-content:space-between" ${CAN_MANAGE_CLIENTS ? `onclick="${clientSelectMode ? `toggleSelectClient(${c.id})` : `toggleClient(${c.id})`}"` : ""}>
         <div class="person-row-left">
           ${avatarHtml(c.business_name)}
           <div class="person-row-info">
-            <span class="opt-name">${CAN_MANAGE_CLIENTS ? (isOpen ? "▾ " : "▸ ") : ""}${escapeHtml(c.business_name ?? "")} <span class="opt-muted" style="font-weight:normal">(${c.order_count || 0} order${c.order_count === 1 ? "" : "s"})</span></span>
+            <span class="opt-name">${CAN_MANAGE_CLIENTS && !clientSelectMode ? (isOpen ? "▾ " : "▸ ") : ""}${clientSelectMode && checked ? "✓ " : ""}${escapeHtml(c.business_name ?? "")} <span class="opt-muted" style="font-weight:normal">(${c.order_count || 0} order${c.order_count === 1 ? "" : "s"})</span></span>
             <span class="opt-sub">${escapeHtml([c.primary_contact_name, c.primary_contact_phone, (c.place && c.place !== "—" ? c.place : ""), (c.gstin && !(isOpen && CAN_MANAGE_CLIENTS) ? "GSTIN " + c.gstin : "")].filter(Boolean).join(" · "))}</span>
           </div>
         </div>
@@ -2384,7 +2384,7 @@ function clientRowHtml(c) {
         </div>
       </div>
     </div>
-    ${isOpen ? `<div class="client-detail">${body}</div>` : ""}`;
+    ${isOpen && !clientSelectMode ? `<div class="client-detail">${body}</div>` : ""}`;
 }
 
 function setClientGstFilter(value, btn) {
@@ -2436,11 +2436,20 @@ function renderClients() {
   if (clientsPage > totalPages) clientsPage = totalPages;
   const start = (clientsPage - 1) * CLIENTS_PAGE_SIZE;
   const pageRows = filtered.slice(start, start + CLIENTS_PAGE_SIZE);
-  const allOnPage = pageRows.length && pageRows.every(c => selectedClients.has(c.id));
+  window._clientFilteredIds = filtered.map(c => c.id);
+  const nSel = selectedClients.size;
   const header = `
-    <div class="opt-sub" style="display:flex;align-items:center;gap:8px;padding:8px 12px">
-      ${CAN_MANAGE_CLIENTS ? `<input type="checkbox" class="client-checkbox" ${allOnPage ? "checked" : ""} onclick="this.checked ? selectAllInGroup(clientPageIds()) : deselectAllInGroup(clientPageIds())" title="Select all on this page">` : ""}
+    <div class="opt-sub" style="display:flex;align-items:center;gap:10px;padding:8px 12px;flex-wrap:wrap">
       <span>Showing ${start + 1}–${start + pageRows.length} of ${filtered.length} client${filtered.length === 1 ? "" : "s"}</span>
+      ${CAN_MANAGE_CLIENTS ? (clientSelectMode ? `
+        <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <b>${nSel} selected</b>
+          <button type="button" class="btn-option btn-sm" onclick="selectAllInGroup(clientFilteredIds())">Select all ${filtered.length}</button>
+          <button type="button" class="btn-option btn-sm" onclick="selectAllInGroup(clientPageIds())">This page</button>
+          <button type="button" class="btn-option btn-sm" onclick="clearSelection()">Clear</button>
+          <button type="button" class="btn-primary btn-sm" onclick="toggleClientSelectMode()">Done</button>
+        </span>` : `
+        <button type="button" class="btn-option btn-sm" style="margin-left:auto" onclick="toggleClientSelectMode()">Select clients</button>`) : ""}
     </div>`;
   const pager = totalPages > 1 ? `
     <div class="pagination-row" style="padding:12px 0">
@@ -2453,6 +2462,13 @@ function renderClients() {
 }
 
 function clientPageIds() { return window._clientPageIds || []; }
+function clientFilteredIds() { return window._clientFilteredIds || []; }
+function toggleClientSelectMode() {
+  clientSelectMode = !clientSelectMode;
+  expandedClient = null;
+  if (!clientSelectMode) { selectedClients.clear(); updateBulkBar(); }
+  renderClients();
+}
 function goToClientsPage(n) {
   clientsPage = n;
   expandedClient = null;
@@ -2522,6 +2538,7 @@ function toggleSelectClient(id) {
   if (selectedClients.has(id)) selectedClients.delete(id);
   else selectedClients.add(id);
   updateBulkBar();
+  renderClients();
 }
 
 function selectAllInGroup(ids) {
