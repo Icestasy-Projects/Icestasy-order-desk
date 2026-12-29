@@ -808,3 +808,6 @@ html:has(> body.login-body) { overflow-x: hidden; }
 .client-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--slate-200); }
 .client-actions .btn-primary { min-height: 40px; padding: 0 22px; }
 .client-actions .btn-primary, .client-actions .btn-option { width: auto; margin: 0; }
+
+.act-trow { grid-template-columns: 2fr 1.2fr 1fr; align-items: start; }
+@media (max-width: 760px) { .act-trow { grid-template-columns: 1fr; gap: 4px; } .act-trow > :nth-child(3) { order: 0; grid-column: auto; } }

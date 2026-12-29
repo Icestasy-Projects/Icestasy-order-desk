@@ -331,6 +331,12 @@
         Flavours
       </button>
       {% endif %}
+      {% if role == "admin" %}
+      <button class="tab-btn" id="page-tab-activity" onclick="switchPage('activity', this)">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        Activity
+      </button>
+      {% endif %}
     </div>
   </nav>
 
@@ -566,6 +572,27 @@
         </div>
         <div id="cnTotals" class="cn-totals"></div>
         <div id="cnList"></div>
+      </section>
+    </div>
+    {% endif %}
+
+    {% if role == "admin" %}
+    <div id="page-activity" class="hidden">
+      <section class="page-head"><div><h1 class="page-title">Activity</h1>
+        <p class="page-sub">Who changed what, newest first. Changes made in the app show who did them; changes recorded by the database alone show what changed but not who.</p></div></section>
+      <section class="step page-body">
+        <div class="cn-filters">
+          <label>Show<select id="actKind" onchange="loadActivity(1)">
+            <option value="activity">Changes and actions</option>
+            <option value="people">People and passwords</option>
+            <option value="logins">Sign-ins</option>
+            <option value="everything">Everything</option></select></label>
+          <label>From<input type="date" id="actFrom" onchange="loadActivity(1)"></label>
+          <label>To<input type="date" id="actTo" onchange="loadActivity(1)"></label>
+          <label class="cn-search">Search<input type="search" id="actQ" placeholder="Order, client or action, e.g. clients, credit-notes, 1234" oninput="_actDebounce()"></label>
+        </div>
+        <div id="actList" class="mt16"></div>
+        <div id="actPager" class="mt16"></div>
       </section>
     </div>
     {% endif %}
@@ -991,7 +1018,7 @@ function filteredOrders() {
 // so it's bookmarkable/shareable and the browser back/forward buttons work.
 // switchPage() (tab-bar clicks) pushes a new URL; popstate (back/forward)
 // re-activates a page without pushing again.
-const DASHBOARD_PAGES = ["home", "orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis", "credit-notes"];
+const DASHBOARD_PAGES = ["home", "orders", "clients", "team", "insights", "dues", "stock", "flavours", "mis", "credit-notes", "activity"];
 
 function _pageFromPath(path) {
   const seg = path.replace(/^\/+|\/+$/g, "");
@@ -1028,6 +1055,8 @@ function activatePage(page, pushState) {
   if (page === "dues") loadDues();
   if (page === "mis") { if (_misView === "units") loadMisUnits(); else if (!_misLoaded) loadMIS(); }
   if (page === "credit-notes" && cnPage) { loadCnPage(); loadScheme(); }
+  const actPage = document.getElementById("page-activity");
+  if (actPage) { actPage.classList.toggle("hidden", page !== "activity"); if (page === "activity") loadActivity(1); }
   if (pushState) {
     const path = page === "home" ? "/" : "/" + page;
     if (location.pathname !== path) history.pushState({page}, "", path);
@@ -1574,6 +1603,37 @@ function _cnParams() {
   if (selectedBU !== "all") p.set("bu", selectedBU);
   return p.toString();
 }
+// ── Activity: the audit log, for the admin ──────────────────────────────
+let _actTimer = null, _actPage = 1;
+function _actDebounce() { clearTimeout(_actTimer); _actTimer = setTimeout(() => loadActivity(1), 300); }
+async function loadActivity(page) {
+  const list = document.getElementById("actList"), pager = document.getElementById("actPager");
+  if (!list) return;
+  _actPage = page || _actPage;
+  const p = new URLSearchParams({kind: document.getElementById("actKind").value, page: _actPage});
+  for (const [id, k] of [["actFrom", "from"], ["actTo", "to"], ["actQ", "q"]]) {
+    const v = document.getElementById(id).value.trim();
+    if (v) p.set(k, v);
+  }
+  list.innerHTML = `<div class="searching">Loading…</div>`;
+  let r;
+  try { r = await fetch("/api/admin/audit-log?" + p).then(x => x.json()); }
+  catch (_) { r = {ok: false, error: "Could not load the activity log"}; }
+  if (!r.ok) { list.innerHTML = `<div class="opt-error">${escapeHtml(r.error || "Could not load the activity log")}</div>`; pager.innerHTML = ""; return; }
+  if (!r.rows.length) { list.innerHTML = `<div class="opt-muted" style="padding:18px 0">Nothing matches. Widen the dates or clear the search.</div>`; pager.innerHTML = ""; return; }
+  const when = v => new Date(v).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata"});
+  list.innerHTML = `<div class="cn-table">` + r.rows.map(a => `
+    <div class="cn-trow act-trow">
+      <div><b>${escapeHtml(a.title)}</b>${a.detail ? `<div class="cn-meta">${escapeHtml(a.detail)}</div>` : ""}</div>
+      <div class="cn-meta">${a.who ? escapeHtml(a.who) + (a.role ? " · " + escapeHtml(ROLE_LABELS[a.role] || a.role) : "") : "Not recorded"}${a.source === "database" ? " · database" : ""}</div>
+      <div class="cn-meta">${when(a.at)}${a.ip ? " · " + escapeHtml(a.ip) : ""}</div>
+    </div>`).join("") + `</div>`;
+  const pages = Math.max(Math.ceil(r.total / r.page_size), 1);
+  pager.innerHTML = `<div class="opt-muted">${r.total} entr${r.total === 1 ? "y" : "ies"} · page ${r.page} of ${pages}
+    <button type="button" class="btn-option btn-sm" ${r.page <= 1 ? "disabled" : ""} onclick="loadActivity(${r.page - 1})">Newer</button>
+    <button type="button" class="btn-option btn-sm" ${r.page >= pages ? "disabled" : ""} onclick="loadActivity(${r.page + 1})">Older</button></div>`;
+}
+
 async function loadCnPage() {
   const list = document.getElementById("cnList"), tot = document.getElementById("cnTotals");
   if (!list) return;
