@@ -62,3 +62,20 @@ def test_only_admin_and_accountant_can_change_clients_in_bulk(role):
     assert c.post("/api/admin/clients/bulk-move", json={"ids": [1], "city": "Delhi"}).status_code == 403
     assert c.post("/api/admin/clients/bulk-delete", json={"ids": [1]}).status_code == 403
     assert c.delete("/api/admin/clients/1").status_code == 403
+
+
+@pytest.mark.parametrize("role,allowed", [("admin", True), ("accounts", True), ("manager", False),
+                                          ("mumbai_head", False), ("delhi_head", False), ("salesperson", False)])
+def test_tally_import_file_download_is_for_admin_and_accountant(role, allowed, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(appmod, "list_dashboard_orders", lambda **kw: seen.update(kw) or [])
+    status = _client(role).get("/api/dashboard/export-tally-xml").status_code
+    assert (status != 403) is allowed
+    if allowed:
+        assert status == 404 and seen["role"] == "admin"  # an accountant reads every region, like the admin
+
+
+def test_report_window_shows_for_admin_and_accountant_only():
+    assert 'onclick="openReportModal()"' in _client("accounts").get("/orders").data.decode()
+    assert 'onclick="openReportModal()"' in _client("admin").get("/orders").data.decode()
+    assert 'onclick="openReportModal()"' not in _client("salesperson").get("/orders").data.decode()

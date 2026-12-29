@@ -81,6 +81,12 @@ CRON_SECRET = os.environ.get("CRON_SECRET")
 # Who may use the Tally panel: admin and accountant work with it, the view-only Sales Admin can look.
 TALLY_WRITE_ROLES = {ADMIN_ROLE, "accounts"}
 TALLY_VIEW_ROLES = {*TALLY_WRITE_ROLES, *VIEW_ONLY_ROLES}
+ACCOUNTANT_ROLE = "accounts"
+# The Accountant works across every city: sees all orders, the Payments tab and credit notes, records receipts and issues
+# credit notes. It never approves, edits or cancels orders, confirms a receipt, runs the scheme or touches prices and staff.
+FINANCE_ROLES = {*BROAD_VIEW_ROLES, ACCOUNTANT_ROLE}      # payments ledger, dues, credit notes (read), invoice PDFs
+ORDER_EDIT_ROLES = {ADMIN_ROLE, ACCOUNTANT_ROLE}            # open and edit an order (lines, payment mode, notes, discount)
+CREDIT_NOTE_ROLES = {ADMIN_ROLE, ACCOUNTANT_ROLE}          # issue credit notes, list and export them all
 
 
 @lru_cache(maxsize=1)
@@ -155,6 +161,31 @@ def broad_view_required(view):
             return jsonify({"error": "forbidden"}), 403
         return view(*args, **kwargs)
     return wrapped
+
+
+def finance_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("role") not in FINANCE_ROLES:
+            return jsonify({"error": "forbidden"}), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def order_fixer_required(view):
+    """Fixing an order (opening it and saving changes): admin and accountant."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("role") not in ORDER_EDIT_ROLES:
+            return jsonify({"ok": False, "error": "Only an admin or an accountant can edit an order"}), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def _data_role():
+    """The role the order queries see. An accountant reads every city like the admin; their own role still decides what they may do."""
+    role = session.get("role")
+    return ADMIN_ROLE if role == ACCOUNTANT_ROLE else role
 
 
 def client_manager_required(view):
@@ -369,6 +400,10 @@ def _render_dashboard(initial_page):
                             can_manage_clients=role in CLIENT_MANAGER_ROLES,
                             can_view_tally=role in TALLY_VIEW_ROLES,
                             can_upload_tally=role in TALLY_WRITE_ROLES,
+                            is_accountant=role == ACCOUNTANT_ROLE,
+                            can_view_payments=role in FINANCE_ROLES,
+                            can_use_credit_notes=role in CREDIT_NOTE_ROLES,
+                            can_edit_orders=role in ORDER_EDIT_ROLES,
                             view_only=role in VIEW_ONLY_ROLES,
                             role_labels_json=ROLE_LABELS_JSON,
                             region_options_json=json.dumps(list(REGION_HEAD_ROLES.values())),
@@ -500,7 +535,7 @@ def api_clients_export():
 @app.route("/api/clients/dues")
 def api_client_dues():
     role = session.get("role")
-    if role not in BROAD_VIEW_ROLES:
+    if role not in FINANCE_ROLES:
         return jsonify({"clients": [], "error": "forbidden"}), 403
     try:
         return jsonify({"clients": client_dues(role=role, region=session.get("region", ""))})
@@ -509,7 +544,7 @@ def api_client_dues():
 
 
 @app.route("/api/clients/<int:client_id>/due-detail")
-@broad_view_required
+@finance_required
 def api_client_due_detail(client_id):
     try:
         return jsonify(client_due_detail(client_id, role=session.get("role")))
@@ -521,7 +556,7 @@ def api_client_due_detail(client_id):
 
 # ── Client payments: receipts kept per client, dues worked out oldest invoice first ──
 @app.route("/api/payments/dues")
-@broad_view_required
+@finance_required
 def api_payments_dues():
     try:
         return jsonify({"clients": payments_ledger.dues_summary(role=session.get("role"), region=session.get("region", ""))})
@@ -530,7 +565,7 @@ def api_payments_dues():
 
 
 @app.route("/api/payments/client/<int:client_id>")
-@broad_view_required
+@finance_required
 def api_payments_client(client_id):
     try:
         return jsonify(payments_ledger.client_ledger(client_id, role=session.get("role")))
@@ -541,7 +576,7 @@ def api_payments_client(client_id):
 
 
 @app.route("/api/payments/client/<int:client_id>/receipt", methods=["POST"])
-@broad_view_required
+@finance_required
 def api_payments_record(client_id):
     try:
         row = payments_ledger.record_receipt(client_id, request.get_json(silent=True) or {},
@@ -827,7 +862,7 @@ def api_stock_check():
 
 
 @app.route("/api/admin/orders/<int:order_id>")
-@strict_admin_required
+@order_fixer_required
 def api_get_order_detail(order_id):
     try:
         order = get_order_detail(order_id)
@@ -839,7 +874,7 @@ def api_get_order_detail(order_id):
 
 
 @app.route("/api/admin/orders/<int:order_id>", methods=["PUT"])
-@strict_admin_required
+@order_fixer_required
 def api_update_order(order_id):
     body = request.get_json(force=True)
     try:
@@ -862,10 +897,10 @@ def api_update_order(order_id):
 @app.route("/api/dashboard/orders")
 def api_dashboard_orders():
     try:
-        orders = list_dashboard_orders(user_id=session["user_id"], role=session["role"],
+        orders = list_dashboard_orders(user_id=session["user_id"], role=_data_role(),
                                        region=session.get("region", ""))
         try:
-            sample = list_sample_orders(user_id=session["user_id"], role=session["role"])
+            sample = list_sample_orders(user_id=session["user_id"], role=_data_role())
             orders = orders + sample
         except Exception:
             pass
@@ -884,7 +919,7 @@ def api_dashboard_export():
     city_filter = request.args.get("city") or None
     role_label = ROLE_LABELS.get(role, role)
     full_name = session.get("full_name") or ""
-    orders = list_dashboard_orders(user_id=session["user_id"], role=role,
+    orders = list_dashboard_orders(user_id=session["user_id"], role=_data_role(),
                                    region=session.get("region", ""))
     if date_from or date_to:
         from reports import _in_range
@@ -917,8 +952,8 @@ def api_dashboard_export():
 @app.route("/api/dashboard/export-tally-xml")
 def api_dashboard_export_tally_xml():
     """Tally XML voucher file(s) for billable orders: one file per Tally company (a zip when several)."""
-    if session.get("role") != ADMIN_ROLE:
-        return jsonify({"ok": False, "error": "Admin only"}), 403
+    if session.get("role") not in TALLY_WRITE_ROLES:
+        return jsonify({"ok": False, "error": "Only an admin or an accountant can download the Tally import file"}), 403
     from reports import filter_orders_by_city, _in_range
     from tally_xml import build_tally_xml_files, tally_city
     from gst_calc import UnsupportedGstRate
@@ -926,7 +961,8 @@ def api_dashboard_export_tally_xml():
     date_from = request.args.get("from") or None
     date_to = request.args.get("to") or None
     city_filter = request.args.get("city") or None
-    orders = list_dashboard_orders(user_id=session["user_id"], role=session["role"],
+    # An accountant works for the whole company: read every region's orders, like the admin.
+    orders = list_dashboard_orders(user_id=session["user_id"], role=_data_role(),
                                    region=session.get("region", ""))
     if date_from or date_to:
         orders = [o for o in orders if _in_range(o.get("created_at", ""), date_from, date_to)]
@@ -961,7 +997,7 @@ def api_dashboard_export_tally_xml():
 def api_export_sample_orders():
     from reports import build_orders_workbook, filter_orders_by_city
     try:
-        orders = list_sample_orders(user_id=session["user_id"], role=session["role"])
+        orders = list_sample_orders(user_id=session["user_id"], role=_data_role())
         date_from = request.args.get("from") or None
         date_to = request.args.get("to") or None
         city_filter = request.args.get("city") or None
@@ -992,7 +1028,7 @@ def api_export_sample_orders():
 @app.route("/api/dashboard/orders/<int:order_id>/lines")
 def api_order_lines(order_id):
     try:
-        lines = get_order_lines(order_id, user_id=session["user_id"], role=session["role"],
+        lines = get_order_lines(order_id, user_id=session["user_id"], role=_data_role(),
                                 region=session.get("region", ""))
         return jsonify({"ok": True, "lines": lines})
     except ValueError as e:
@@ -1212,8 +1248,9 @@ def api_reset_team_member_password(staff_id):
 
 
 @app.route("/api/skus")
-@broad_view_required
 def api_skus():
+    if session.get("role") not in BROAD_VIEW_ROLES | ORDER_EDIT_ROLES:  # the order-edit screen picks SKUs from this list
+        return jsonify({"error": "forbidden"}), 403
     from sku_data import ACTIVE_SKUS
     return jsonify({"skus": [{"id": s["id"], "sku_code": s["sku_code"], "flavour_name": s["flavour_name"],
                                "pack_format_name": s["pack_format_name"]} for s in ACTIVE_SKUS]})
@@ -1507,7 +1544,7 @@ def api_bulk_delete_clients():
 
 
 @app.route("/api/dashboard/orders/<int:order_id>/invoice")
-@broad_view_required
+@finance_required
 def api_order_invoice(order_id):
     from invoicing import build_invoice_pdf
     try:
@@ -1517,6 +1554,16 @@ def api_order_invoice(order_id):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+def _credit_note_roles(view):
+    """Issuing a credit note, and listing or exporting them all: admin and accountant. Cancelling one and the scheme stay admin only."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("role") not in CREDIT_NOTE_ROLES:
+            return jsonify({"ok": False, "error": "Only an admin or an accountant can issue credit notes"}), 403
+        return view(*args, **kwargs)
+    return wrapped
 
 
 def _admin_only(view):
@@ -1530,7 +1577,7 @@ def _admin_only(view):
 
 
 @app.route("/api/dashboard/orders/<int:order_id>/credit-notes")
-@broad_view_required
+@finance_required
 def api_list_credit_notes(order_id):
     from order_engine import list_credit_notes, credit_note_context
     try:
@@ -1540,7 +1587,7 @@ def api_list_credit_notes(order_id):
 
 
 @app.route("/api/dashboard/orders/<int:order_id>/credit-notes", methods=["POST"])
-@_admin_only
+@_credit_note_roles
 def api_issue_credit_note(order_id):
     from order_engine import issue_credit_note
     body = request.get_json(silent=True) or {}
@@ -1555,7 +1602,7 @@ def api_issue_credit_note(order_id):
 
 
 @app.route("/api/credit-notes")
-@_admin_only
+@_credit_note_roles
 def api_credit_notes_all():
     from order_engine import list_credit_notes_all
     try:
@@ -1569,7 +1616,7 @@ def api_credit_notes_all():
 
 
 @app.route("/api/credit-notes/summary")
-@broad_view_required
+@finance_required
 def api_credit_notes_summary():
     from order_engine import credit_note_summary
     try:
@@ -1579,7 +1626,7 @@ def api_credit_notes_summary():
 
 
 @app.route("/api/credit-notes/export")
-@_admin_only
+@_credit_note_roles
 def api_credit_notes_export():
     from order_engine import list_credit_notes_all
     from reports import build_credit_notes_workbook
@@ -1636,7 +1683,7 @@ def api_cancel_credit_note(cn_id):
 
 
 @app.route("/api/credit-notes/<int:cn_id>/pdf")
-@broad_view_required
+@finance_required
 def api_credit_note_pdf(cn_id):
     from credit_notes import build_credit_note_pdf
     try:

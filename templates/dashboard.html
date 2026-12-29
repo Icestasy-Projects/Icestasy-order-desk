@@ -307,23 +307,25 @@
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>
         Team
       </button>
+      {# Insights and Stock tabs hidden — re-enable when ready #}
+      {% endif %}
+      {% if can_view_payments %}
       <button class="tab-btn" id="page-tab-dues" onclick="switchPage('dues', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
         Payments
       </button>
-      {# Insights and Stock tabs hidden — re-enable when ready #}
+      {% endif %}
+      {% if can_use_credit_notes %}
+      <button class="tab-btn" id="page-tab-credit-notes" onclick="switchPage('credit-notes', this)">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 10h8"/><path d="M8 14h5"/></svg>
+        Credit notes
+      </button>
       {% endif %}
       {% if is_admin %}
       <button class="tab-btn" id="page-tab-mis" onclick="switchPage('mis', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 11.207V17"/><path d="M11 8.207V17"/><path d="M15 12.207V17"/><path d="M19 5.207V17"/></svg>
         MIS
       </button>
-      {% if role == "admin" %}
-      <button class="tab-btn" id="page-tab-credit-notes" onclick="switchPage('credit-notes', this)">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 10h8"/><path d="M8 14h5"/></svg>
-        Credit notes
-      </button>
-      {% endif %}
       <button class="tab-btn" id="page-tab-flavours" onclick="switchPage('flavours', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17c5 0 8-2.69 8-6H4c0 3.31 3 6 8 6m-4 4h8m-4-3v3M5.14 11a3.5 3.5 0 1 1 6.71 0"/><path d="M12.14 11a3.5 3.5 0 1 1 6.71 0"/><path d="M15.5 6.5a3.5 3.5 0 1 0-7 0"/></svg>
         Flavours
@@ -385,7 +387,7 @@
         </div>
         {% if is_admin or can_view_tally %}
         <div class="page-actions">
-          {% if is_admin %}<button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>{% endif %}
+          {% if is_admin or is_accountant %}<button type="button" class="btn-option btn-with-icon" onclick="openReportModal()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg> Download report</button>{% endif %}
           {% if can_view_tally %}<button type="button" class="btn-option btn-with-icon" onclick="openTallyMatch()">Tally</button>{% endif %}
         </div>
         {% endif %}
@@ -484,6 +486,9 @@
       </section>
     </div>
 
+    {% endif %}
+
+    {% if can_view_payments %}
     <div id="page-dues" class="hidden">
       <section class="step">
         <div class="step-label">Payments</div>
@@ -537,11 +542,11 @@
     </div>
     {% endif %}
 
-    {% if is_admin %}
-    {% if role == "admin" %}
+    {% if can_use_credit_notes %}
     <div id="page-credit-notes" class="hidden">
       <section class="page-head"><div><h1 class="page-title">Credit notes</h1></div>
         <div class="page-actions"><button type="button" class="btn-option btn-with-icon" onclick="exportCreditNotes()">Download Excel</button></div></section>
+      {% if role == "admin" %}
       <section class="step page-body" id="schemeBox">
         <div class="cn-head"><b>Prompt-payment scheme</b></div>
         <p class="opt-muted" style="margin:0 0 12px">Each month, an outlet that pays on time earns one scheme credit note for the previous month's billing. It is adjusted against future invoices, with no cash paid out.</p>
@@ -551,6 +556,7 @@
         </div>
         <div id="schemeOut"></div>
       </section>
+      {% endif %}
       <section class="step page-body">
         <div class="cn-filters">
           <label>From<input type="date" id="cnFrom" onchange="loadCnPage()"></label>
@@ -564,6 +570,7 @@
     </div>
     {% endif %}
 
+    {% if is_admin %}
     <div id="page-mis" class="hidden">
       <section class="page-head"><div><h1 class="page-title">Sales MIS</h1></div></section>
       <div class="page-toolbar"><div class="mis-mode-tabs mis-view-tabs">
@@ -705,17 +712,25 @@
     <option value="all">All Orders</option>
     <option value="today">Today's Orders</option>
     <option value="sample">New Client / Sample Orders</option>
-    {% if is_admin %}
+    {% if is_admin or is_accountant %}
     <option value="client">Client-wise</option>
     {% endif %}
   </select>
-  {% if is_admin %}
+  {% if is_admin or is_accountant %}
   <div id="reportFormatWrap">
     <label class="rpt-label">Format</label>
-    <select id="reportFormat" class="rpt-input">
+    <select id="reportFormat" class="rpt-input" onchange="onReportTypeChange()">
       <option value="xlsx">Excel (.xlsx)</option>
       <option value="xml">Tally XML (import file)</option>
     </select>
+  </div>
+  <div id="reportTallyWrap" class="hidden">
+    <label class="rpt-label">Orders to export</label>
+    <select id="reportTallyMode" class="rpt-input" onchange="onReportTypeChange()">
+      <option value="new">New since the last export</option>
+      <option value="custom">Choose dates</option>
+    </select>
+    <div id="reportTallyNote" class="opt-muted" style="margin-top:4px"></div>
   </div>
   {% endif %}
   <div id="reportCityWrap">
@@ -741,7 +756,7 @@
       <input type="date" id="reportTo" class="rpt-input">
     </div>
   </div>
-  <button type="button" class="btn-primary" style="margin-top:14px" onclick="downloadReport()">
+  <button type="button" class="btn-primary" id="reportDownloadBtn" style="margin-top:14px" onclick="downloadReport()">
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     Download
   </button>
@@ -821,6 +836,11 @@ function icon(name, cls) {
 }
 
 const IS_ADMIN = {{ "true" if is_admin else "false" }};
+// The Accountant sees every city's orders and credit notes and issues credit notes, but never approves, edits or cancels an order.
+const IS_ACCOUNTANT = {{ "true" if is_accountant else "false" }};
+const SEES_ALL_ORDERS = IS_ADMIN || IS_ACCOUNTANT;
+const CAN_ISSUE_CN = {{ "true" if can_use_credit_notes else "false" }};
+const CAN_EDIT_ORDERS = {{ "true" if can_edit_orders else "false" }};
 // Only an admin or an accountant may add, edit, move or delete clients; everyone else sees the list only.
 const CAN_MANAGE_CLIENTS = {{ "true" if can_manage_clients else "false" }};
 // Sales Admin: sees every region, changes nothing. The server refuses every write for this role as well.
@@ -1055,6 +1075,9 @@ function openReportModal(presetType) {
     {mumbai: "Mumbai", pune: "Pune", delhi: "Delhi", bengaluru: "Bengaluru", hyderabad: "Hyderabad", roi: "ROI"}[selectedBU] || "";
   document.getElementById("reportTo").value = to.toISOString().slice(0, 10);
   if (presetType) document.getElementById("reportType").value = presetType;
+  _tallyInfo = null;
+  const modeEl = document.getElementById("reportTallyMode");
+  if (modeEl) modeEl.value = "new";
   onReportTypeChange();
   document.getElementById("reportModalBackdrop").classList.add("open");
   document.getElementById("reportModal").classList.add("open");
@@ -1065,9 +1088,15 @@ function closeReportModal() {
 }
 function onReportTypeChange() {
   const val = document.getElementById("reportType").value;
-  const hideDates = val === "today";
-  document.getElementById("reportDateRange").classList.toggle("hidden", hideDates);
-  document.getElementById("reportCityWrap").classList.toggle("hidden", val === "sample");
+  const fmtEl = document.getElementById("reportFormat");
+  const tallyWrap = document.getElementById("reportTallyWrap");
+  const isXml = !!fmtEl && fmtEl.value === "xml" && (val === "all" || val === "today");
+  if (tallyWrap) tallyWrap.classList.toggle("hidden", !isXml);
+  // "New since the last export" takes every order not yet in a Tally file: no dates or city to choose.
+  const newOnly = isXml && document.getElementById("reportTallyMode").value === "new";
+  if (isXml && !_tallyInfo) loadTallyInfo();
+  document.getElementById("reportDateRange").classList.toggle("hidden", val === "today" || newOnly);
+  document.getElementById("reportCityWrap").classList.toggle("hidden", val === "sample" || newOnly);
   // Tally XML covers the orders report only (all or today's), and only for admins.
   const fmtWrap = document.getElementById("reportFormatWrap");
   if (fmtWrap) {
@@ -1076,8 +1105,51 @@ function onReportTypeChange() {
     if (!xmlOk) document.getElementById("reportFormat").value = "xlsx";
   }
 }
+let _tallyInfo = null;
+async function loadTallyInfo() {
+  const note = document.getElementById("reportTallyNote"), mode = document.getElementById("reportTallyMode");
+  try {
+    const r = await fetch("/api/tally/batches").then(x => x.json());
+    if (!r.ok) throw new Error();
+    _tallyInfo = r;
+    const last = (r.batches || []).find(b => b.order_count > 0);
+    const lastDay = last ? new Date(last.created_at).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"}) : "";
+    if (!r.since) {
+      mode.value = "custom";
+      note.textContent = "No export start date is set yet, so choose dates. An admin or accountant can set it in the Tally window.";
+    } else {
+      note.textContent = `${r.waiting} order${r.waiting === 1 ? "" : "s"} waiting.` + (last ? ` Last export: ${lastDay}.` : " Nothing has been exported yet.")
+        + " Choose dates to download a range again; it may already be in Tally.";
+    }
+    if (lastDay) document.getElementById("reportFrom").value = lastDay;
+    onReportTypeChange();
+  } catch (_) {
+    _tallyInfo = {};
+    mode.value = "custom";
+    note.textContent = "Could not check the last export, so choose dates.";
+    onReportTypeChange();
+  }
+}
+async function downloadTallyNew() {
+  const btn = document.getElementById("reportDownloadBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch("/api/tally/batches", {method: "POST"}).then(x => x.json());
+    if (!r.ok) { UI.toast(r.error || "Could not make the Tally file", {type: "error"}); return; }
+    if (!r.order_count) { UI.toast("No new orders since the last export"); return; }
+    window.location = `/api/tally/batches/${r.batch_id}/download`;
+    _tallyInfo = null;
+    closeReportModal();
+  } catch (_) { UI.toast("Could not make the Tally file", {type: "error"}); }
+  finally { if (btn) btn.disabled = false; }
+}
 function downloadReport() {
   const type = document.getElementById("reportType").value;
+  const fmt = document.getElementById("reportFormat");
+  if (fmt && fmt.value === "xml" && (type === "all" || type === "today") && document.getElementById("reportTallyMode").value === "new") {
+    downloadTallyNew();
+    return;
+  }
   const city = document.getElementById("reportCity").value;
   if (type === "sample") {
     const params = new URLSearchParams();
@@ -1153,7 +1225,7 @@ async function loadOrders() {
     return;
   }
   let filtered = data.orders || [];
-  if (!IS_ADMIN) {
+  if (!SEES_ALL_ORDERS) {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 30);
     filtered = filtered.filter(o => new Date(o.created_at) >= cutoff);
@@ -1161,7 +1233,7 @@ async function loadOrders() {
   allOrders = filtered;
   renderOrders();
   // Credit-note chips arrive after the list is already on screen; they never hold it up.
-  if (IS_ADMIN) loadCnSummary().then(renderOrders);
+  if (SEES_ALL_ORDERS) loadCnSummary().then(renderOrders);
 }
 
 let _homeOrders = [];
@@ -1332,7 +1404,7 @@ const orderKey = (orderId, isSample) => (isSample ? "s" : "o") + orderId;
 async function toggleOrderLines(orderId, isSample) {
   const key = orderKey(orderId, isSample);
   expandedOrderKey = expandedOrderKey === key ? null : key;
-  if (expandedOrderKey && !isSample && IS_ADMIN && creditCache[orderId] === undefined) loadCreditNotes(orderId);
+  if (expandedOrderKey && !isSample && SEES_ALL_ORDERS && creditCache[orderId] === undefined) loadCreditNotes(orderId);
   if (expandedOrderKey && !orderLinesCache[key]) {
     orderLinesCache[key] = "loading";
     renderOrders();
@@ -1402,7 +1474,7 @@ function creditNotesHtml(o) {
         ${IS_SUPER_ADMIN && n.status === "issued" ? `<button type="button" class="btn-option btn-sm" onclick="cancelCreditNote(${n.id}, ${o.id})">Cancel</button>` : ""}
       </span>
     </div>`).join("");
-  const canIssue = IS_SUPER_ADMIN && (c.remaining || 0) > 0.005;
+  const canIssue = CAN_ISSUE_CN && !VIEW_ONLY && (c.remaining || 0) > 0.005;
   return `
     <div class="cn-box mt8">
       <div class="cn-head"><b>Credit notes</b>${canIssue ? `<button type="button" class="btn-option btn-sm" onclick="openCreditNote(${o.id})">Issue credit note</button>` : ""}</div>
@@ -1587,7 +1659,7 @@ async function issueScheme(month, count, amount) {
 }
 
 function cnChip(o) {
-  const c = !o.is_sample && IS_ADMIN ? cnSummary[o.id] : null;
+  const c = !o.is_sample && SEES_ALL_ORDERS ? cnSummary[o.id] : null;
   if (!c) return "";
   return `<button type="button" class="cn-chip" title="${c.count} credit note${c.count > 1 ? "s" : ""} issued. Click to see them." onclick="event.stopPropagation(); toggleOrderLines(${o.id}, false)">CN −${_rupees(c.total)}</button>`;
 }
@@ -1604,8 +1676,8 @@ function orderRow(o) {
     ? `<button class="btn-option btn-sm" onclick="markCompleted(${o.id})">${icon("check-check")} Mark Completed</button>` : "";
   // A completed order is a delivered, invoiced sale: no editing. A later discount is a credit note.
   const isCompleted = COMPLETED_STATUSES.has(o.status);
-  const canEdit = IS_ADMIN && !VIEW_ONLY && !o.is_sample && o.status !== "cancelled" && o.status !== "rejected" && !isCompleted;
-  const canCredit = IS_SUPER_ADMIN && !o.is_sample && isCompleted;
+  const canEdit = (IS_ADMIN || CAN_EDIT_ORDERS) && !VIEW_ONLY && !o.is_sample && o.status !== "cancelled" && o.status !== "rejected" && !isCompleted;
+  const canCredit = CAN_ISSUE_CN && !o.is_sample && isCompleted;
   const editAction = canEdit
     ? `<button class="btn-edit-order" onclick="openEditOrder(${o.id}, event)" title="Edit order">${icon("pencil")}</button>`
     : (canCredit ? `<button class="btn-option btn-sm" onclick="openCreditNote(${o.id})">Credit note</button>` : "");
@@ -1642,7 +1714,7 @@ function orderRow(o) {
         ${completeAction}
       </div>
       ${isOpen ? orderLinesHtml(orderKey(o.id, o.is_sample)) : ""}
-      ${isOpen && !o.is_sample && IS_ADMIN ? creditNotesHtml(o) : ""}
+      ${isOpen && !o.is_sample && SEES_ALL_ORDERS ? creditNotesHtml(o) : ""}
       ${isOpen && o.notes ? `<div class="order-comment mt8"><strong>Comments:</strong> ${escapeHtml(o.notes)}</div>` : ""}
     </div>
     </div>`;
