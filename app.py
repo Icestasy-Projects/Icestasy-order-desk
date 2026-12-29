@@ -674,6 +674,62 @@ def api_register_client():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+# ── New-client requests: anyone who orders can ask, admin and accountant approve ─────────────
+CLIENT_REQUEST_VIEW_ALL_ROLES = {ADMIN_ROLE, ACCOUNTANT_ROLE, *VIEW_ONLY_ROLES}
+
+
+@app.route("/api/client-requests", methods=["POST"])
+def api_create_client_request():
+    import client_requests
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        req = client_requests.create_request(body, user_id=session["user_id"])
+        return jsonify({"ok": True, "request": req})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception:
+        app.logger.exception("client request failed")
+        return jsonify({"ok": False, "error": "Could not send the request. Try again."}), 500
+
+
+@app.route("/api/client-requests")
+def api_list_client_requests():
+    import client_requests
+    try:
+        return jsonify({"ok": True, **client_requests.list_requests(
+            session["user_id"], session.get("role") in CLIENT_REQUEST_VIEW_ALL_ROLES, request.args.get("status"))})
+    except Exception:
+        app.logger.exception("client request list failed")
+        return jsonify({"ok": False, "requests": [], "pending_count": 0, "error": "Could not load requests"}), 500
+
+
+@app.route("/api/client-requests/<int:request_id>/approve", methods=["POST"])
+@client_manager_required
+def api_approve_client_request(request_id):
+    import client_requests
+    try:
+        return jsonify({"ok": True, **client_requests.approve(request_id, session["user_id"])})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception:
+        app.logger.exception("client request approve failed")
+        return jsonify({"ok": False, "error": "Could not add the client. Try again."}), 500
+
+
+@app.route("/api/client-requests/<int:request_id>/reject", methods=["POST"])
+@client_manager_required
+def api_reject_client_request(request_id):
+    import client_requests
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        return jsonify({"ok": True, "request": client_requests.reject(request_id, session["user_id"], body.get("reason"))})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 409
+    except Exception:
+        app.logger.exception("client request reject failed")
+        return jsonify({"ok": False, "error": "Could not reject. Try again."}), 500
+
+
 @app.route("/api/clients/<int:client_id>/addresses")
 def api_addresses(client_id):
     try:

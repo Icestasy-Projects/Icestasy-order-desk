@@ -223,6 +223,17 @@
   display: block; font-size: 12px; font-weight: 600;
   color: var(--slate-500, #64748b);
 }
+.tab-btn .tab-count { position: absolute; top: 5px; right: 18%; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ripple, #e0457b); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; letter-spacing: 0; }
+@media (min-width: 960px) { .tab-btn .tab-count { top: 50%; right: 12px; transform: translateY(-50%); } html.nav-collapsed .tab-btn .tab-count { right: 6px; top: 6px; transform: none; font-size: 10px; min-width: 16px; height: 16px; line-height: 16px; } }
+.creq-panel { background: var(--warn-bg); border: 1px solid var(--slate-200); border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; }
+.creq-title { font-weight: 800; margin-bottom: 8px; }
+.creq-n { display: inline-block; min-width: 20px; padding: 0 7px; border-radius: 10px; background: var(--warn-fg); color: var(--white); font-size: 12px; text-align: center; margin-left: 6px; }
+.creq-card { background: var(--white); border-radius: 12px; padding: 12px 14px; margin-top: 10px; }
+.creq-name { font-weight: 800; font-size: 15px; }
+.creq-facts { margin-top: 6px; font-size: 13px; color: var(--slate-700); overflow-wrap: anywhere; }
+.creq-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.creq-actions button { width: auto; margin: 0; flex: 0 0 auto; min-height: 42px; padding: 0 22px; }
+.creq-note { margin-top: 6px; font-size: 13px; font-style: italic; color: var(--slate-500); overflow-wrap: anywhere; }
 </style>
 <link rel="stylesheet" href="/static/ui.css?v={{ asset_v }}">
 </head>
@@ -299,7 +310,7 @@
       {% if is_admin or can_manage_clients %}
       <button class="tab-btn" id="page-tab-clients" onclick="switchPage('clients', this)">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></svg>
-        Clients
+        Clients<span class="tab-count hidden" id="clientReqCount"></span>
       </button>
       {% endif %}
       {% if can_view_team %}
@@ -431,6 +442,7 @@
         <label class="xsearch"><span class="xs-box"><span class="xs-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span><input id="clientSearch" type="text" autocomplete="off" aria-label="Search by name, contact, phone, or GSTIN" placeholder="Search by name, contact, phone, or GSTIN" oninput="handleClientSearchInput(this.value)"></span></label>
       </div>
       <section class="page-body">
+        <div id="clientRequestsBox"></div>
         <div id="addClientFormBox"></div>
         <div id="clientsList" class="option-list list-card"></div>
         <div id="bulkActionBar" class="bulk-action-bar hidden">
@@ -2197,7 +2209,61 @@ function downloadClientList() {
   window.location = "/api/clients/export";
 }
 
+// ── New-client requests from the sales team: approve (adds the client) or reject with a reason ──
+async function loadClientRequestsAdmin() {
+  if (!CAN_MANAGE_CLIENTS) return;
+  let res;
+  try { res = await fetch("/api/client-requests?status=pending").then(r => r.json()); } catch (e) { return; }
+  if (!res.ok) return;
+  const rows = res.requests || [];
+  const pill = document.getElementById("clientReqCount");
+  if (pill) { pill.textContent = rows.length; pill.classList.toggle("hidden", !rows.length); }
+  const box = document.getElementById("clientRequestsBox");
+  if (!box) return;
+  if (!rows.length) { box.innerHTML = ""; return; }
+  const when = iso => new Date(iso).toLocaleDateString("en-IN", {day: "numeric", month: "short", timeZone: "Asia/Kolkata"});
+  box.innerHTML = `<div class="creq-panel">
+    <div class="creq-title">Waiting for approval <span class="creq-n">${rows.length}</span></div>` + rows.map(r => {
+    const facts = [r.primary_contact_phone, r.primary_contact_name, {horeca: "HoReCa", retail: "Retail", distributor: "Distributor"}[r.client_type],
+      r.city, r.gstin ? "GSTIN " + r.gstin : "", r.fssai_no ? "FSSAI " + r.fssai_no : "", r.email].filter(Boolean).map(escapeHtml).join(" · ");
+    return `<div class="creq-card">
+      <div class="creq-name">${escapeHtml(r.business_name)}</div>
+      <div class="opt-sub">Asked by ${escapeHtml(r.requested_by_name)} on ${escapeHtml(when(r.created_at))}</div>
+      <div class="creq-facts">${facts}</div>
+      ${r.note ? `<div class="creq-note">${escapeHtml(r.note)}</div>` : ""}
+      <div class="creq-actions">
+        <button class="btn-primary" onclick="approveClientRequest(${Number(r.id)}, this)">Approve and add</button>
+        <button class="btn-ghost" onclick="rejectClientRequest(${Number(r.id)}, this)">Reject</button>
+      </div></div>`;
+  }).join("") + `</div>`;
+}
+
+async function approveClientRequest(id, btn) {
+  btn.disabled = true;
+  let res;
+  try { res = await fetch(`/api/client-requests/${id}/approve`, {method: "POST"}).then(r => r.json()); }
+  catch (e) { res = {ok: false, error: "Connection lost. Try again."}; }
+  if (!res.ok) { btn.disabled = false; alert(res.error || "Could not add the client"); loadClientRequestsAdmin(); return; }
+  UI.toast("Client added");
+  loadClientRequestsAdmin();
+  loadClients();
+}
+
+async function rejectClientRequest(id, btn) {
+  const reason = prompt("Why is this client not being added? The salesperson will see this.", "");
+  if (reason === null) return;
+  if (!reason.trim()) { alert("Give a reason so the salesperson knows what to do."); return; }
+  btn.disabled = true;
+  let res;
+  try {
+    res = await fetch(`/api/client-requests/${id}/reject`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({reason: reason.trim()})}).then(r => r.json());
+  } catch (e) { res = {ok: false, error: "Connection lost. Try again."}; }
+  if (!res.ok) { btn.disabled = false; alert(res.error || "Could not reject"); loadClientRequestsAdmin(); return; }
+  loadClientRequestsAdmin();
+}
+
 async function loadClients() {
+  loadClientRequestsAdmin();
   const box = document.getElementById("clientsList");
   box.innerHTML = `<div class="searching">Loading…</div>`;
   const data = await fetch("/api/clients").then(r => r.json());
@@ -4346,6 +4412,7 @@ function _openDeepLinkedOrder() {
 
 loadOrders().then(_openDeepLinkedOrder);
 loadTeam();
+if (CAN_MANAGE_CLIENTS) loadClientRequestsAdmin();
 if (INITIAL_PAGE !== "home") activatePage(INITIAL_PAGE, false);
 UI.dragLift(document.getElementById("homeGrid"), "icestasy_home_panels");
 </script>
