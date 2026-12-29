@@ -103,6 +103,10 @@ def describe(row: dict) -> dict:
         status = detail.get("status")
         note = f"refused ({status})" if isinstance(status, int) and status >= 400 else ""
         return {"title": title, "detail": note, "kind": "action"}
+    if action == "backup_downloaded":
+        part = detail.get("part") or "all"
+        return {"title": "Downloaded a data backup" + ("" if part == "all" else f" (part: {part})"),
+                "detail": f"{detail.get('rows', 0)} rows from {detail.get('tables', 0)} tables", "kind": "action"}
     if action in _SPECIAL:
         who = detail.get("email")
         return {"title": _SPECIAL[action], "detail": _clip(who, 80) if who else "",
