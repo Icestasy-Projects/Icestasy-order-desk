@@ -48,8 +48,42 @@ def _voucher_amount(v, party):
     return None
 
 
+def _deep(el, *tags):
+    """First non-empty text of any of these tags anywhere inside `el`."""
+    for tag in tags:
+        for found in el.iter(tag):
+            if (found.text or "").strip():
+                return re.sub(r"\s+", " ", found.text).strip()
+    return ""
+
+
+def _ymd(text):
+    return f"{text[:4]}-{text[4:6]}-{text[6:]}" if re.fullmatch(r"\d{8}", text or "") else None
+
+
+def _payment_details(v, party):
+    """For a Receipt voucher: the bank or cash ledger the money went into, the UTR / cheque number, how it was paid,
+    and the bank date when Tally has one (reconciled). Missing pieces come back empty; nothing is guessed."""
+    entries = v.findall("LEDGERENTRIES.LIST") + v.findall("ALLLEDGERENTRIES.LIST")
+    deposit = ""
+    for e in entries:
+        name = (e.findtext("LEDGERNAME") or "").strip()
+        if name and name != party and (e.findtext("ISPARTYLEDGER") or "").strip().lower() != "yes":
+            deposit = re.sub(r"\s+", " ", name)
+            break
+    return {
+        "deposit_ledger": deposit,
+        "reference": _deep(v, "UNIQUEREFERENCENUMBER", "INSTRUMENTNUMBER", "CHEQUENUMBER"),
+        "mode_hint": _deep(v, "TRANSFERMODE", "TRANSACTIONTYPE", "PAYMENTMODE"),
+        # Tally calls the reconciled date different things in different versions; if none of these is present the
+        # receipt simply stays "collected" until an admin confirms it.
+        "bank_date": _ymd(_deep(v, "BANKERSDATE", "BANKDATE", "RECONCILEDDATE")),
+    }
+
+
 def parse_register_xml(data) -> list:
-    """[{voucher_type, voucher_no, date (YYYY-MM-DD), party, amount (Decimal or None), narration, guid, cancelled}]"""
+    """[{voucher_type, voucher_no, date (YYYY-MM-DD), party, amount (Decimal or None), narration, guid, cancelled,
+    deposit_ledger, reference, mode_hint, bank_date}]"""
     text = data.decode("utf-8", errors="replace") if isinstance(data, (bytes, bytearray)) else str(data)
     if "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():  # a Tally export has neither; refuse entity tricks
         raise ValueError("Not a Tally voucher export")
@@ -70,5 +104,6 @@ def parse_register_xml(data) -> list:
             "narration": _text(v, "NARRATION"),
             "guid": _text(v, "GUID"),
             "cancelled": (_text(v, "ISCANCELLED") or "").lower() == "yes",
+            **_payment_details(v, party),
         })
     return rows

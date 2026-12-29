@@ -50,6 +50,8 @@ _ROUTES = [
     (None, r"^/api/tally/batches$", "Made a Tally export file"),
     (None, r"^/api/tally/export-since$", "Set the Tally export start date"),
     (None, r"^/api/admin/tally/match-upload$", "Uploaded a Tally Day Book"),
+    (None, r"^/api/admin/tally/receipts-upload$", "Read receipts from a Tally Day Book"),
+    (None, r"^/api/payments/tally-review/(\d+)/resolve$", "Settled Tally receipt #{0} that needed a look"),
     (None, r"^/api/parse$", "Parsed an order message"),
 ]
 _DB_ACTIONS = {"insert": "Added", "update": "Changed", "delete": "Deleted"}
@@ -57,7 +59,7 @@ _ENTITIES = {
     "sales.orders": "an order", "sales.clients": "a client", "sales.client_requests": "a client request", "sales.users": "a team member", "sales.payments": "a payment",
     "sales.receipts": "a receipt", "sales.credit_notes": "a credit note", "sales.sku_prices": "a price",
     "sales.scheme_rules": "a scheme rate", "sales.company_settings": "a company setting",
-    "sales.tally_vouchers": "a Tally voucher", "sales.tally_export_batches": "a Tally export file",
+    "sales.tally_vouchers": "a Tally voucher", "sales.tally_receipt_review": "a Tally receipt to check", "sales.tally_export_batches": "a Tally export file",
     "production.user_profiles": "an Ops user profile", "auth.users": "a login account", "auth.sessions": "a session",
 }
 _SPECIAL = {
