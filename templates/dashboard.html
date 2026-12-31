@@ -831,6 +831,7 @@
 <div class="modal-backdrop" id="tmBackdrop" onclick="closeTallyMatch()"></div>
 <div class="modal-box" id="tmModal" style="width:min(760px, calc(100vw - 24px)); max-height:86vh; overflow:auto;">
   <div class="modal-title">Tally</div>
+  <div id="tmAgent" class="opt-muted" style="margin-bottom:8px"></div>
   <div id="tmExport"><span class="opt-muted">Loading…</span></div>
   <div class="mt8" style="border-top:1px solid var(--border,#ddd);padding-top:8px"><b>Invoices in Tally</b></div>
   <div class="opt-muted">Tally's voucher number is the invoice number. Vouchers made from the Tally XML export are matched back to their orders by the order number in the narration. The Tally agent sends them on its own; you can also upload a Tally Day Book export (XML).</div>
@@ -2108,6 +2109,7 @@ function openTallyMatch() {
   const rsb = document.getElementById("tmRSaveBtn"); if (rsb) rsb.classList.add("hidden");
   document.getElementById("tmBackdrop").classList.add("open");
   document.getElementById("tmModal").classList.add("open");
+  loadTallyAgent();
   loadTallyExport();
   loadTallyReport();
   loadTallyReview();
@@ -2115,6 +2117,28 @@ function openTallyMatch() {
 function closeTallyMatch() {
   document.getElementById("tmBackdrop").classList.remove("open");
   document.getElementById("tmModal").classList.remove("open");
+}
+const _AGENT_DOT = {ok: "#2e9d57", problem: "#d98a00", quiet: "#d98a00", stale: "#c0392b", never: "#8a8a8a"};
+function _agoText(min) {
+  if (min < 1) return "just now";
+  if (min < 60) return min + " minute" + (min === 1 ? "" : "s") + " ago";
+  const h = Math.floor(min / 60);
+  return h < 48 ? h + " hour" + (h === 1 ? "" : "s") + " ago" : Math.floor(h / 24) + " days ago";
+}
+async function loadTallyAgent() {
+  const box = document.getElementById("tmAgent");
+  if (!box) return;
+  try {
+    const r = await fetch("/api/tally/agent-status").then(x => x.json());
+    if (!r.ok) { box.textContent = ""; return; }
+    let text;
+    if (r.state === "never") text = "No Tally agent has reported yet. Until one does, invoice numbers and payments are not read from Tally automatically.";
+    else if (r.state === "ok") text = `Tally agent is running. Last heard from ${_agoText(r.minutes_ago)}.`;
+    else if (r.state === "problem") text = `Tally agent reported ${_agoText(r.minutes_ago)} but could not read ${(r.problem_companies || []).map(escapeHtml).join(", ") || "Tally"}. Check that Tally is open with the company loaded.${r.last_error ? " (" + escapeHtml(r.last_error) + ")" : ""}`;
+    else if (r.state === "quiet") text = `Tally agent has gone quiet: last heard from ${_agoText(r.minutes_ago)}. It reports every 15 minutes.`;
+    else text = `Tally agent is not reporting: last heard from ${_agoText(r.minutes_ago)}. Invoice numbers and payments from Tally are not coming in. Ask whoever looks after the Tally machine to check it.`;
+    box.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${_AGENT_DOT[r.state] || "#8a8a8a"};margin-right:8px"></span>${text}`;
+  } catch (e) { box.textContent = ""; }
 }
 const _TM_LABEL = {matched: "Matched", amount_mismatch: "Amount differs", duplicate: "Second voucher for an order", unmatched: "No matching order", cancelled: "Cancelled in Tally"};
 async function loadTallyExport() {

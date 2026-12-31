@@ -76,7 +76,7 @@ ROLE_LABELS_JSON = json.dumps(ROLE_LABELS)
 # tally_api_key_required below, not by the session-cookie gate every other
 # /api/ route goes through.
 TALLY_API_KEY = os.environ.get("TALLY_API_KEY")
-TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes", "api_tally_vouchers", "api_tally_receipts", "api_cron_tally_batch"}
+TALLY_ENDPOINTS = {"api_tally_sales", "api_tally_credit_notes", "api_tally_vouchers", "api_tally_receipts", "api_tally_heartbeat", "api_cron_tally_batch"}
 CRON_SECRET = os.environ.get("CRON_SECRET")
 # Who may use the Tally panel: admin and accountant work with it, the view-only Sales Admin can look.
 TALLY_WRITE_ROLES = {ADMIN_ROLE, "accounts"}
@@ -327,7 +327,7 @@ def add_no_cache_headers(response):
 @app.after_request
 def audit_state_changes(response):
     """Record who called every state-changing route: method, path, status. Never the body."""
-    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.endpoint != "login" \
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.endpoint not in ("login", "api_tally_heartbeat") \
             and not request.path.startswith("/static/"):
         log_audit(
             "api_request",
@@ -1871,6 +1871,18 @@ def api_tally_receipts():
         return jsonify({"ok": False, "error": "Could not save the receipts"}), 500
 
 
+@app.route("/api/tally/heartbeat", methods=["POST"])
+@tally_api_key_required
+def api_tally_heartbeat():
+    """The Tally agent reports after every run: which companies it could read. Shown in the Tally panel."""
+    from tally_agent_status import record_heartbeat
+    try:
+        return jsonify(record_heartbeat(request.get_json(silent=True) or {}))
+    except Exception:
+        app.logger.exception("tally heartbeat failed")
+        return jsonify({"ok": False, "error": "Could not save the report"}), 500
+
+
 @app.route("/api/admin/tally/receipts-upload", methods=["POST"])
 def api_tally_receipts_upload():
     """Admin or accountant: upload a Tally Day Book XML; its Receipt vouchers become client receipts. Without commit=1 it only reports."""
@@ -1972,6 +1984,16 @@ def api_tally_batches():
                         "can_change": session.get("role") in TALLY_WRITE_ROLES})
     except Exception:
         return jsonify({"ok": False, "error": "Could not load the Tally export"}), 500
+
+
+@app.route("/api/tally/agent-status")
+@_tally_roles_required(TALLY_VIEW_ROLES)
+def api_tally_agent_status():
+    from tally_agent_status import agent_status
+    try:
+        return jsonify({"ok": True, **agent_status()})
+    except Exception:
+        return jsonify({"ok": False, "error": "Could not load the agent status"}), 500
 
 
 @app.route("/api/tally/batches", methods=["POST"])
