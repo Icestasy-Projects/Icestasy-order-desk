@@ -74,7 +74,10 @@ def read_reports_x(wb) -> tuple:
         "pune_distributor_market_b2b": g("BU", 24), "pune_distributor_market_b2c": g("BU", 28),
         "bengaluru_distributor_market_b2b": g("BZ", 25), "bengaluru_distributor_market_b2c": g("BZ", 29), "bengaluru_distributor_bad_debts": g("BZ", 35),
     }
-    return {"freezer_scheme": freezer, "cloud_kitchen": cloud}, inputs
+    # the names of the three External Outstandings rows are typed in the sheet (B20:B22): they travel as data, not code
+    lists = {"freezer_scheme": freezer, "cloud_kitchen": cloud,
+             "external_names": [str(rows[i][col("B") - 1]).strip() for i in (19, 20, 21) if rows[i][col("B") - 1]]}
+    return lists, inputs
 
 
 def main(os_path, sales_path, out_path):

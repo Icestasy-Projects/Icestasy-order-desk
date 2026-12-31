@@ -10,7 +10,7 @@ from datetime import date
 import order_engine as oe
 
 INPUT_KEYS = ("pune_distributor_market_b2b", "pune_distributor_market_b2c", "bengaluru_distributor_market_b2b", "bengaluru_distributor_market_b2c", "bengaluru_distributor_bad_debts")
-LIST_NAMES = ("freezer_scheme", "cloud_kitchen")
+LIST_NAMES = ("freezer_scheme", "cloud_kitchen", "external_names")   # the last: the three External Outstandings row names
 MAX_ROWS = 5000
 
 

@@ -971,6 +971,7 @@ const CAN_VIEW_TALLY = {{ "true" if can_view_tally else "false" }};
 const CAN_UPLOAD_TALLY = {{ "true" if can_upload_tally else "false" }};
 const CAN_CONFIRM = {{ "true" if role == "admin" else "false" }};   // only an admin confirms or bounces a payment
 const IS_SUPER_ADMIN = {{ "true" if role == "admin" else "false" }};
+const CAN_MIS_REPORT = {{ "true" if role in ("admin", "manager") else "false" }};
 const IS_STRICT_ADMIN = {{ "true" if role == 'admin' else "false" }};
 const CAN_VIEW_TEAM = {{ "true" if can_view_team else "false" }};
 const ROLE_LABELS = {{ role_labels_json | safe }};
@@ -4189,6 +4190,7 @@ function _anShell() {
       <label class="an-sub">Compare with <select class="an-sel" id="anCompare"><option value="prev">Previous period</option><option value="yoy">Same period last year</option><option value="none">Nothing</option></select></label>
       <label class="an-sub">Step <select class="an-sel" id="anGrain"><option value="auto">Auto</option><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
       <span class="an-sp"></span>
+      ${CAN_MIS_REPORT ? '<button type="button" class="btn-option btn-sm" id="anMisReport">Download MIS report</button>' : ""}
       <button type="button" class="btn-option btn-sm" id="anExport">Download Excel</button>
     </div>
     <div class="an-sub" id="anRangeNote" style="margin:0 0 10px"></div>
@@ -4233,6 +4235,15 @@ function _anShell() {
     const row = ev.target.closest("tr[data-key]"); if (row) { _anDrill(row.dataset.dim, row.dataset.key); return; }
     if (ev.target.id === "anExport") window.location = "/api/insights/export?" + _anQuery();
     if (ev.target.id === "anHistGo") anImportHistory();
+    if (ev.target.id === "anMisReport") {
+      const b = ev.target; b.disabled = true; const old = b.textContent; b.textContent = "Preparing…";
+      fetch("/api/mis-report").then(async r => {
+        if (!r.ok) { let m = "Could not make the report"; try { m = (await r.json()).error || m; } catch (e) {} throw new Error(m); }
+        const url = URL.createObjectURL(await r.blob()), a = document.createElement("a");
+        a.href = url; a.download = (r.headers.get("Content-Disposition") || "").split("filename=")[1]?.replace(/"/g, "") || "MIS-report.xlsx";
+        document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      }).catch(e => UI.toast(String(e.message || e), {type: "error"})).finally(() => { b.disabled = false; b.textContent = old; });
+    }
     if (ev.target.id === "anTallyCheck") anTallyReport();
     if (ev.target.id === "anMisGo") anImportMisData();
   });
