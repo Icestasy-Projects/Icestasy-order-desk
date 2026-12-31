@@ -96,23 +96,55 @@ def _grand_total(rows, hi):
     return None
 
 
+def _amount(v) -> float:
+    """Tally writes an amount as a number, or as text such as '630.00 Dr' / '630.00 Cr' (Cr = on account, so negative)."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    m = re.match(r"^\s*(-?[\d,]*\.?\d+)\s*(Dr|Cr)?\s*$", str(v or ""), re.I)
+    if not m:
+        return 0.0
+    x = float(m.group(1).replace(",", ""))
+    return -x if (m.group(2) or "").lower() == "cr" else x
+
+
+# The voucher series in front of Tally's number (BU12/26-27/1749 -> BU) says which Tally company a bill belongs to.
+SERIES_COMPANY = {"BU": "Bengaluru", "DEL": "Delhi", "HYD": "Hyderabad", "MU": "Maharashtra", "PU": "Maharashtra"}
+
+
+def pending_company(bills: list) -> str:
+    """The Tally company a Pending Bills file is for: the series that most of its money sits under. A series that
+    is not in the list above is used as written, so a new company still gets its own name."""
+    weight = {}
+    for b in bills:
+        m = re.match(r"^([A-Za-z]+)\d", b.get("ref_no") or "")
+        if m:
+            k = m.group(1).upper()
+            weight[k] = weight.get(k, 0.0) + abs(b["pending"])
+    if not weight:
+        raise ReportError("Cannot tell which Tally company these Pending Bills are for (no voucher numbers found)")
+    top = max(weight, key=weight.get)
+    return SERIES_COMPANY.get(top, top)
+
+
 def read_pending(rows) -> dict:
     """Tally 'Sundry Debtors / Pending Bills': a party row, its bills, then the party's total."""
     period = next((_PERIOD.search(str(c)) for r in rows[:3] for c in r if c and _PERIOD.search(str(c))), None)
     if not period:
         raise ReportError("The period line is missing from the Pending Bills report")
-    parties, name, total = [], None, 0.0
+    parties, bills = [], []
     hi = next((i for i, r in enumerate(rows[:10]) if str(r[0] or "").strip() == "Date"), 3)
     for r in rows[hi + 2:]:
         r = tuple(r) + (None,) * 7
         if str(r[2] or "").strip() and r[0] is None and r[3] is None and r[4] is None:
-            name, total = str(r[2]).strip(), 0.0
-            parties.append({"name": name, "pending": 0.0, "bills": 0})
+            parties.append({"name": str(r[2]).strip(), "pending": 0.0, "bills": 0})
         elif isinstance(r[0], (datetime, date)) and parties:
-            parties[-1]["pending"] = round(parties[-1]["pending"] + _num(r[4]), 2)
+            amt = _amount(r[4])
+            parties[-1]["pending"] = round(parties[-1]["pending"] + amt, 2)
             parties[-1]["bills"] += 1
-    return {"kind": "pending", "company": "", "start": _day(period.group(1)), "end": _day(period.group(2)),
-            "parties": [p for p in parties if p["bills"]], "grand_total": None}
+            bills.append({"party": parties[-1]["name"], "ref_no": str(r[1] or "").strip(), "date": r[0].date() if isinstance(r[0], datetime) else r[0],
+                          "pending": round(amt, 2)})
+    return {"kind": "pending", "company": pending_company(bills), "start": _day(period.group(1)), "end": _day(period.group(2)),
+            "parties": [p for p in parties if p["bills"]], "bills": bills, "grand_total": None}
 
 
 # ── cleaning ───────────────────────────────────────────────────────────────────────────────────────────────

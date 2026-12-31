@@ -112,17 +112,19 @@ def test_pending_bills_match_clients_by_name():
     ws.append(["Date", "Ref. No.", "Party's Name", "Opening", "Pending", "Due on", "Overdue"])
     ws.append(["", "", "", "Amount", "Amount", "", "by days"])
     ws.append([None, "", "Test Cafe - North", None, None, None, ""])
-    ws.append([D, "T/1", "", 900, 900, D, "3"])
-    ws.append([D, "T/9", "", 100, 100, D, "3"])
+    ws.append([D, "BU12/26-27/1", "", 900, 900, D, "3"])
+    ws.append([D, "BU12/26-27/9", "", "100.00 Dr", "100.00 Dr", D, "3"])
+    ws.append([D, "BU12/26-27/10", "", "25.00 Cr", "25.00 Cr", D, "3"])
     ws.append([None, "", "", 1000, 1000, None, ""])
     ws.append([None, "", "Nobody Ltd", None, None, None, ""])
-    ws.append([D, "T/7", "", 50, 50, D, "1"])
+    ws.append([D, "BU12/26-27/7", "", 50, 50, D, "1"])
     buf = io.BytesIO()
     wb.save(buf)
     r = tr.read_report(buf.getvalue())
-    assert r["kind"] == "pending" and [(p["name"], p["pending"]) for p in r["parties"]] == [("Test Cafe - North", 1000.0), ("Nobody Ltd", 50.0)]
+    assert r["kind"] == "pending" and [(p["name"], p["pending"]) for p in r["parties"]] == [("Test Cafe - North", 975.0), ("Nobody Ltd", 50.0)]
+    assert r["company"] == "Bengaluru" and len(r["bills"]) == 4 and r["bills"][2]["pending"] == -25.0
     res = tr.opening_rows(r, CLIENTS)
-    assert res["rows"] == [{"client_id": 1, "name": "test cafe - north", "balance": 1000.0, "side": "Dr"}]
+    assert res["rows"] == [{"client_id": 1, "name": "test cafe - north", "balance": 975.0, "side": "Dr"}]
     assert res["unmatched"][0]["name"] == "Nobody Ltd" and res["as_on_suggested"] == "2026-12-31"
 
 
@@ -238,3 +240,24 @@ def test_loading_replaces_the_same_invoice_numbers_inside_the_report_dates(monke
     assert kinds.index(("delete", "history_invoices")) < kinds.index(("insert", "history_invoices"))
     with pytest.raises(sh.HistoryError):
         sh.replace_period(rows, "2026-12-10", "2026-12-31")     # vouchers dated outside the report's own period
+
+
+def test_pending_file_is_saved_per_company_on_commit(monkeypatch):
+    import mis_data
+    saved = []
+    monkeypatch.setattr(mis_data, "save_pending", lambda company, bills, as_on: saved.append((company, len(bills), as_on)) or {"bills": len(bills), "company": company})
+    monkeypatch.setattr("order_engine._sb", lambda: _FakeDB())
+    monkeypatch.setattr("order_engine._fetch_all_pages", lambda build: build(0, 999).execute().data)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Group :", "Sundry Debtors", None, "1-Apr-26 to 30-Dec-26"])
+    ws.append(["Details of:", "Pending Bills"])
+    ws.append([""])
+    ws.append(["Date", "Ref. No.", "Party's Name", "Opening", "Pending", "Due on", "Overdue"])
+    ws.append(["", "", "", "Amount", "Amount", "", "by days"])
+    ws.append([None, "", "Test Cafe - North", None, None, None, ""])
+    ws.append([D, "DEL12/26-27/5", "", 900, 900, D, "3"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    d = _upload("admin", buf.getvalue(), commit=True).get_json()
+    assert d["committed"] and d["company"] == "Delhi" and saved == [("Delhi", 1, datetime(2026, 12, 30).date())]

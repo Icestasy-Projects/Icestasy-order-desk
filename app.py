@@ -1252,6 +1252,29 @@ def api_sales_history_chunk():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@app.route("/api/admin/mis-data/status")
+@strict_admin_required
+def api_mis_data_status():
+    try:
+        import mis_data
+        return jsonify({"ok": True, **mis_data.status()})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/admin/mis-data/import", methods=["POST"])
+@strict_admin_required
+def api_mis_data_import():
+    """The file made by scripts/convert_mis_workbooks.py: daily outstandings history, packaging by month, typed figures, lists."""
+    import mis_data
+    try:
+        return jsonify({"ok": True, **mis_data.import_data(request.get_json(silent=True))})
+    except mis_data.MisDataError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route("/api/admin/tally-report", methods=["POST"])
 @strict_admin_required
 def api_tally_report():
@@ -1270,9 +1293,14 @@ def api_tally_report():
             sb.schema("sales").from_("clients").select("id, business_name, business_unit").order("id").range(a, b)))
         if report["kind"] == "pending":
             res = tr.opening_rows(report, clients)
-            return jsonify({"ok": True, "kind": "pending", "period": [report["start"].isoformat(), report["end"].isoformat()],
-                            "parties": len(report["parties"]), "matched": len(res["rows"]), "total": res["total"],
-                            "unmatched": res["unmatched"], "as_on_suggested": res["as_on_suggested"], "committed": False})
+            out = {"ok": True, "kind": "pending", "company": report["company"], "period": [report["start"].isoformat(), report["end"].isoformat()],
+                   "parties": len(report["parties"]), "matched": len(res["rows"]), "total": res["total"],
+                   "unmatched": res["unmatched"], "as_on_suggested": res["as_on_suggested"], "committed": False}
+            if request.form.get("commit") == "1":
+                import mis_data
+                out["load"] = mis_data.save_pending(report["company"], report["bills"], report["end"])
+                out["committed"] = True
+            return jsonify(out)
         names = sorted({v["party"] for v in report["vouchers"] if v["party"]})
         hist = []
         for k in range(0, len(names), 40):

@@ -4216,8 +4216,13 @@ function _anShell() {
       <div class="an-bar" style="margin:0"><input type="file" id="anHistFile" accept=".jsonl,.txt,.json" class="an-sel">
         <button type="button" class="btn-option btn-sm" id="anHistGo">Import file</button></div>
       <div class="an-sub" id="anHistMsg" style="margin-top:8px"></div></div>
+    <div class="an-card" id="anMisData"><div class="an-card-t">MIS report data</div>
+      <div class="an-sub" id="anMisStatus" style="margin:4px 0 8px">Checking…</div>
+      <div class="an-bar" style="margin:0"><input type="file" id="anMisFile" accept=".json" class="an-sel">
+        <button type="button" class="btn-option btn-sm" id="anMisGo">Import file</button></div>
+      <div class="an-sub" id="anMisMsg" style="margin-top:8px"></div></div>
     <div class="an-card" id="anTally"><div class="an-card-t">Tally reports</div>
-      <div class="an-sub" style="margin:4px 0 8px">Choose the Tally files for a city together (Sales Register, Credit Note Register, Pending Bills), exactly as Tally exports them. They are cleaned and checked here, and the MIS is updated only if every total matches its report.</div>
+      <div class="an-sub" style="margin:4px 0 8px">Choose the Tally files for a city together (Sales Register, Credit Note Register, Pending Bills), exactly as Tally exports them. They are cleaned and checked here, and the MIS is updated only if every total matches its report. Pending Bills replace the earlier ones for the same Tally company.</div>
       <div class="an-bar" style="margin:0"><input type="file" id="anTallyFile" accept=".xlsx" multiple class="an-sel">
         <button type="button" class="btn-option btn-sm" id="anTallyCheck">Clean and update MIS</button></div>
       <div class="an-sub" id="anTallyMsg" style="margin-top:8px"></div><div id="anTallyOut"></div></div>` : ""}`;
@@ -4229,6 +4234,7 @@ function _anShell() {
     if (ev.target.id === "anExport") window.location = "/api/insights/export?" + _anQuery();
     if (ev.target.id === "anHistGo") anImportHistory();
     if (ev.target.id === "anTallyCheck") anTallyReport();
+    if (ev.target.id === "anMisGo") anImportMisData();
   });
   root.addEventListener("change", ev => {
     const id = ev.target.id;
@@ -4243,7 +4249,7 @@ function _anShell() {
     else if (id === "anFVal" && ev.target.value) _anAddFilter(document.getElementById("anFDim").value, ev.target.value);
   });
   _an.shell = true;
-  if (IS_STRICT_ADMIN) anHistoryStatus();
+  if (IS_STRICT_ADMIN) { anHistoryStatus(); anMisStatus(); }
 }
 
 async function anHistoryStatus() {
@@ -4256,6 +4262,31 @@ async function anHistoryStatus() {
       : "No past sales loaded yet. Import the file made from the old workbook so comparisons have something to compare with.";
     el.dataset.n = d.invoices;
   } catch (e) { el.textContent = "Could not check the past sales."; }
+}
+
+async function anMisStatus() {
+  const el = document.getElementById("anMisStatus"); if (!el) return;
+  try {
+    const d = await fetch("/api/admin/mis-data/status").then(r => r.json());
+    if (!d.ok) throw new Error(d.error);
+    const co = Object.entries(d.pending_companies || {}).map(([k, v]) => `${k} to ${_anDay(v)}`).join("; ");
+    el.textContent = (d.days ? `Daily outstandings from ${_anDay(d.first)} to ${_anDay(d.last)} (${_anNum(d.days)} days), ${d.months} months of packaging, ${d.list_clients} listed clients.` : "No history loaded yet. Import the file made from the old outstandings and sales workbooks.")
+      + (co ? ` Pending Bills held: ${co}.` : " No Pending Bills uploaded yet.");
+  } catch (e) { el.textContent = "Could not check the MIS data."; }
+}
+
+async function anImportMisData() {
+  const f = document.getElementById("anMisFile").files[0], msg = document.getElementById("anMisMsg"), btn = document.getElementById("anMisGo");
+  if (!f) { msg.textContent = "Choose the file first."; return; }
+  if (!await UI.confirm("Load this file as MIS report data?\n\nDays and months already held are replaced by the file. Orders in Order Desk are not touched.", {okLabel: "Import", danger: false})) return;
+  btn.disabled = true; msg.textContent = "Importing…";
+  try {
+    const d = await fetch("/api/admin/mis-data/import", {method: "POST", headers: {"Content-Type": "application/json"}, body: await f.text()}).then(r => r.json());
+    if (!d.ok) throw new Error(d.error);
+    msg.textContent = `Done. ${_anNum(d.days)} days of outstandings, ${d.months} months of packaging, ${d.inputs} typed figures, ${d.list_clients} listed clients.`;
+    UI.toast("MIS data imported", {type: "success"}); anMisStatus();
+  } catch (e) { msg.innerHTML = `<span class="opt-error">Stopped: ${escapeHtml(e.message || e)}. Nothing was lost: choose the file and import again.</span>`; }
+  finally { btn.disabled = false; }
 }
 
 async function anTallyReport() {
@@ -4275,23 +4306,23 @@ async function anTallyReport() {
     const card = c => {
       const d = c.d, name = `<b>${escapeHtml(c.f.name)}</b>`;
       if (!d.ok && !d.summary) return `<div class="an-sub" style="margin-top:8px">${name}<br><span class="opt-error">${escapeHtml(d.error || "Could not read this file")}</span></div>`;
-      if (d.kind === "pending") return `<div class="an-sub" style="margin-top:8px">${name}<br>Pending Bills to ${_anDay(d.period[1])}: ${d.parties} clients owe ₹${_anNum(Math.round(d.total))}; ${d.matched} match a client in Order Desk. Checked only, opening balances are a separate step.${list(d.unmatched, "Not in Order Desk")}</div>`;
+      if (d.kind === "pending") return `<div class="an-sub" style="margin-top:8px">${name}<br>Pending Bills (${escapeHtml(d.company || "")}) to ${_anDay(d.period[1])}: ${d.parties} clients owe ₹${_anNum(Math.round(d.total))}; ${d.matched} match a client in Order Desk. Opening balances are a separate step.${list(d.unmatched, "Not in Order Desk, counted under no business unit")}</div>`;
       const s = d.summary, tie = s.tie_out, ok = !tie || tie.matches;
       return `<div class="an-sub" style="margin-top:8px">${name}<br>${s.kind === "credit" ? "Credit notes" : "Sales"} ${_anDay(s.start)} to ${_anDay(s.end)}: ${_anNum(s.vouchers)} vouchers, ₹${_anNum(Math.round(Math.abs(s.pre_gst)))} before GST. ${ok ? "Matches the report's Grand Total." : `<span class="opt-error">Does not match the report's Grand Total (report ₹${_anNum(Math.round(Math.abs(tie.report_total)))}).</span>`}`
         + list(d.unmatched, "Not in Order Desk's clients, no business unit") + list(d.several, "One company, several outlets: kept under the company name") + list(d.odd_items, "Flavour not in Order Desk's list, kept as written")
         + (d.problems && d.problems.length ? `<div class="an-sub" style="margin-top:4px"><b>Look at</b>: ${d.problems.slice(0, 4).map(escapeHtml).join("; ")}</div>` : "") + "</div>";
     };
     if (bad.length) { out.innerHTML = checks.map(card).join(""); msg.innerHTML = `<span class="opt-error">Stopped: ${bad.length} file${bad.length > 1 ? "s" : ""} could not be used, so nothing was loaded. Fix or remove ${bad.length > 1 ? "them" : "it"} and run again.</span>`; return; }
-    const regs = checks.filter(c => c.d.kind !== "pending");
-    let loaded = 0, replaced = 0;
+    const regs = checks;
+    let loaded = 0, replaced = 0, pendingFiles = 0;
     for (let i = 0; i < regs.length; i++) {
       msg.textContent = `Updating the MIS… ${i + 1} of ${regs.length}`;
       const r = await post(regs[i].f, true);
       if (!r.ok || !r.committed) { regs[i].d = r; out.innerHTML = checks.map(card).join(""); msg.innerHTML = `<span class="opt-error">Stopped at ${escapeHtml(regs[i].f.name)}: ${escapeHtml(r.error || "not loaded")}. Files before it are loaded; running again is safe.</span>`; return; }
-      loaded += r.load.invoices; replaced += r.load.replaced;
+      if (r.kind === "pending") pendingFiles++; else { loaded += r.load.invoices; replaced += r.load.replaced; }
     }
     out.innerHTML = checks.map(card).join("");
-    msg.textContent = regs.length ? `Done. ${_anNum(loaded)} vouchers loaded${replaced ? ` (${_anNum(replaced)} already there were replaced)` : ""}. The analysis now includes them.` : "Checked. Nothing to load from these files.";
+    msg.textContent = regs.length ? `Done. ${_anNum(loaded)} vouchers loaded${replaced ? ` (${_anNum(replaced)} already there were replaced)` : ""}${pendingFiles ? `, ${pendingFiles} Pending Bills file${pendingFiles > 1 ? "s" : ""} saved` : ""}. The analysis now includes them.` : "Choose files first.";
     if (regs.length) { UI.toast("Tally reports loaded", {type: "success"}); _an.clientsLoaded = false; anHistoryStatus(); loadAnalysis(); }
   } finally { btn.disabled = false; }
 }
