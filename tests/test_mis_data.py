@@ -20,7 +20,7 @@ appmod.app.config["TESTING"] = True
 GOOD = {"os_daily": [{"day": "2026-12-01", "primary": 1000.5, "secondary": 1200, "days": {"mumbai": 40, "total": 41}},
                      {"day": "2026-12-02", "primary": 900, "secondary": None, "days": None}],
         "pkg_misc": [{"month": "2026-12-15", "pkg": 3300, "misc": 0}],
-        "inputs": {"chill_market_b2b": 10, "not_a_key": 5},
+        "inputs": {"pune_distributor_market_b2b": 10, "not_a_key": 5},
         "lists": {"freezer_scheme": ["Test Cafe A", " Test Cafe B "], "cloud_kitchen": []}}
 
 
@@ -46,12 +46,12 @@ def test_parse_cleans_and_keeps_only_known_inputs():
     p = md.parse(GOOD)
     assert [d["day"] for d in p["daily"]] == ["2026-12-01", "2026-12-02"] and p["daily"][0]["days"]["total"] == 41.0
     assert p["pkg_misc"][0]["month"] == "2026-12-01"           # any day in a month becomes the 1st
-    assert p["inputs"] == {"chill_market_b2b": 10.0}
+    assert p["inputs"] == {"pune_distributor_market_b2b": 10.0}
     assert p["lists"] == {"freezer_scheme": ["Test Cafe A", "Test Cafe B"], "cloud_kitchen": []}
 
 
 @pytest.mark.parametrize("bad", [None, [], {}, {"os_daily": [{"day": "soon"}]}, {"os_daily": [{"day": "2026-01-01", "primary": "x"}]},
-                                 {"lists": {"freezer_scheme": "Test Cafe"}}, {"inputs": {"chill_market_b2b": ""}}])
+                                 {"lists": {"freezer_scheme": "Test Cafe"}}, {"inputs": {"pune_distributor_market_b2b": ""}}])
 def test_bad_files_are_refused(bad):
     with pytest.raises(md.MisDataError):
         md.parse(bad)

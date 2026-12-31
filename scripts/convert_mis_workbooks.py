@@ -71,8 +71,8 @@ def read_reports_x(wb) -> tuple:
     cloud = [str(r[col("AR") - 1]).strip() for r in rows[16:19] if r[col("AR") - 1]]
     g = lambda c, i: _num(rows[i - 1][col(c) - 1]) or 0
     inputs = {  # the old distributors' market outstandings: they only change when someone asks for it
-        "chill_market_b2b": g("BU", 24), "chill_market_b2c": g("BU", 28),
-        "frosty_market_b2b": g("BZ", 25), "frosty_market_b2c": g("BZ", 29), "frosty_bad_debts": g("BZ", 35),
+        "pune_distributor_market_b2b": g("BU", 24), "pune_distributor_market_b2c": g("BU", 28),
+        "bengaluru_distributor_market_b2b": g("BZ", 25), "bengaluru_distributor_market_b2c": g("BZ", 29), "bengaluru_distributor_bad_debts": g("BZ", 35),
     }
     return {"freezer_scheme": freezer, "cloud_kitchen": cloud}, inputs
 
