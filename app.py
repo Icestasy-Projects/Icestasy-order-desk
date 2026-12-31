@@ -327,7 +327,7 @@ def add_no_cache_headers(response):
 @app.after_request
 def audit_state_changes(response):
     """Record who called every state-changing route: method, path, status. Never the body."""
-    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.endpoint not in ("login", "api_tally_heartbeat") \
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.endpoint not in ("login", "api_tally_heartbeat", "api_sales_history_chunk") \
             and not request.path.startswith("/static/"):
         log_audit(
             "api_request",
@@ -1226,6 +1226,37 @@ def api_insights_export():
     name = f"sales-analysis-{a['start'].isoformat()}-to-{a['end'].isoformat()}.xlsx"
     return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                      as_attachment=True, download_name=name)
+
+
+@app.route("/api/admin/sales-history/status")
+@strict_admin_required
+def api_sales_history_status():
+    try:
+        import sales_history
+        return jsonify({"ok": True, **sales_history.status()})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/admin/sales-history/chunk", methods=["POST"])
+@strict_admin_required
+def api_sales_history_chunk():
+    """One piece of the past-sales file. Not logged per piece (there are dozens); /done logs the import once."""
+    try:
+        import sales_history
+        body = request.get_json(silent=True) or {}
+        return jsonify({"ok": True, **sales_history.import_chunk(body.get("rows"), bool(body.get("reset")))})
+    except sales_history.HistoryError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/admin/sales-history/done", methods=["POST"])
+@strict_admin_required
+def api_sales_history_done():
+    """The page calls this once the whole file is sent: it is what the Activity page records."""
+    return jsonify({"ok": True})
 
 
 @app.route("/api/dashboard/flavour-sales")
