@@ -1228,6 +1228,20 @@ def api_insights_export():
                      as_attachment=True, download_name=name)
 
 
+@app.route("/api/mis-report")
+def api_mis_report():
+    """The MIS as the old Excel report looked (two pages, charts): admin and Sales Admin only."""
+    if session.get("role") not in ("admin", "manager"):
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    try:
+        import mis_report
+        buf, as_of = mis_report.generate()
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                     as_attachment=True, download_name=f"MIS-report-{as_of.isoformat()}.xlsx")
+
+
 @app.route("/api/admin/sales-history/status")
 @strict_admin_required
 def api_sales_history_status():
