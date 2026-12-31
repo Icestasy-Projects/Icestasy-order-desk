@@ -50,7 +50,7 @@ PARTS = {
 
 # Tables in `sales` that are deliberately not in the backup: one-off safety copies made during old clean-ups,
 # and the derived view. (Patterns are matched against the table name.)
-EXCLUDED_TABLES = {"v_order_invoice_totals"}
+EXCLUDED_TABLES = {"v_order_invoice_totals", "tally_agent_status"}  # a view, and a live status line (nothing to restore)
 EXCLUDED_SUFFIX_MARKERS = ("_deleted_", "_backup_", "_before_", "_cleared_", "_twins_deleted_")
 
 
