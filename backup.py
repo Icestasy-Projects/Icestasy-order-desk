@@ -35,6 +35,8 @@ BACKUP_TABLES = {
     "clients": ("id",), "addresses": ("id",), "client_requests": ("id",), "users": ("id",),
     "skus": ("id",), "sku_prices": ("id",), "flavours": ("id",), "pack_formats": ("id",),
     "discount_rules": ("id",), "scheme_rules": ("id",), "company_settings": ("key",),
+    # typed and saved figures behind the MIS report (the daily outstandings grow with every Pending Bills upload)
+    "mis_outstanding_daily": ("day",), "mis_pkg_misc": ("month",), "mis_inputs": ("key",), "mis_client_lists": ("id",),
 }
 
 # Smaller downloads, used when everything in one file would be too big for one response.
@@ -45,12 +47,13 @@ PARTS = {
     "money": ["receipts", "payments", "credit_notes", "credit_note_orders", "credit_note_counters", "tally_vouchers",
               "tally_export_batches", "tally_export_files", "tally_export_orders", "tally_receipt_review"],
     "setup": ["clients", "addresses", "client_requests", "users", "skus", "sku_prices", "flavours", "pack_formats",
-              "discount_rules", "scheme_rules", "company_settings"],
+              "discount_rules", "scheme_rules", "company_settings", "mis_outstanding_daily", "mis_pkg_misc", "mis_inputs",
+              "mis_client_lists"],
 }
 
 # Tables in `sales` that are deliberately not in the backup: one-off safety copies made during old clean-ups,
 # and the derived view. (Patterns are matched against the table name.)
-EXCLUDED_TABLES = {"v_order_invoice_totals", "tally_agent_status", "history_invoices", "history_lines"}  # a view, a live status line, and past sales imported from the old workbook (the workbook is the source)
+EXCLUDED_TABLES = {"v_order_invoice_totals", "tally_agent_status", "history_invoices", "history_lines", "pending_bills"}  # pending bills are re-uploaded from Tally, and a view, a live status line, and past sales imported from the old workbook (the workbook is the source)
 EXCLUDED_SUFFIX_MARKERS = ("_deleted_", "_backup_", "_before_", "_cleared_", "_twins_deleted_")
 
 
