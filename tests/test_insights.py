@@ -175,9 +175,9 @@ def _history(n_months=6):
 def test_client_analysis_finds_quiet_and_new_clients():
     c = insights.client_analysis(_history(), START, END)
     assert c["history"]["enough_for_rhythm"] and c["history"]["enough_for_new"]
-    assert [r["client_id"] for r in c["new"]] == [3]
-    assert [r["client_id"] for r in c["lost"]] == [2] and not c["late"]
-    assert c["top"][0]["client_id"] == 1 and c["concentration"]["clients"] == 2
+    assert [r["client"] for r in c["new"]] == ["Test Cafe 3"]
+    assert [r["client"] for r in c["lost"]] == ["Test Cafe 2"] and not c["late"]
+    assert c["top"][0]["client"] == "Test Cafe 1" and c["concentration"]["clients"] == 2
     assert 0 < c["value_at_risk"]
 
 
@@ -203,9 +203,10 @@ def test_workbook_has_the_sheets():
 # ── routes ─────────────────────────────────────────────────────────
 @pytest.fixture
 def patched(monkeypatch):
+    monkeypatch.setattr(insights.sales_history, "history_through", lambda: None)
     monkeypatch.setattr(insights, "load_orders", lambda lo, hi: [dict(o) for o in ORDERS])
     monkeypatch.setattr(insights, "load_lines", lambda lo, hi: [dict(l) for l in LINES])
-    monkeypatch.setattr(insights, "load_credit_notes", lambda lo, hi, info: [])
+    monkeypatch.setattr(insights, "load_credit_notes", lambda lo, hi, info=None: [])
 
 
 def _get(role, url):
@@ -249,4 +250,46 @@ def test_export_downloads_a_workbook(patched):
 
 def test_clients_route(patched):
     j = _get("admin", f"/api/insights/clients?{Q}").get_json()
-    assert j["ok"] and j["top"][0]["client_id"] == 1
+    assert j["ok"] and j["top"][0]["client"] == "Test Cafe 1"
+
+
+# ── past sales blended with Order Desk's own ───────────────────────
+def test_one_client_spelled_two_ways_is_one_client():
+    a = _order(1, "2026-12-08", 1, 100); a["client_name"] = "Test  Cafe 9"
+    b = _order(2, "2026-12-09", 2, 50); b["client_name"] = "test cafe 9"
+    f = insights.build_facts([a, b], [])
+    assert len({x["client_id"] for x in f}) == 1 and len({x["client"] for x in f}) == 1
+
+
+def test_history_is_used_up_to_its_last_day_and_live_orders_after(monkeypatch):
+    calls = []
+    monkeypatch.setattr(insights.sales_history, "history_through", lambda: date(2026, 12, 30))
+    monkeypatch.setattr(insights, "_fetch", lambda view, cols, lo, hi, col: calls.append((view, lo, hi)) or [])
+    insights.load_orders(date(2026, 12, 20), date(2027, 1, 5))
+    assert ("v_history_order_facts", date(2026, 12, 20), date(2026, 12, 30)) in calls
+    assert ("v_order_facts", date(2026, 12, 31), date(2027, 1, 5)) in calls     # nothing counted twice
+    calls.clear()
+    insights.load_orders(date(2027, 1, 1), date(2027, 1, 5))
+    assert [c[0] for c in calls] == ["v_order_facts"]
+    calls.clear()
+    insights.load_orders(date(2026, 1, 1), date(2026, 3, 1))
+    assert [c[0] for c in calls] == ["v_history_order_facts"]
+
+
+def test_without_history_only_live_orders_are_read(monkeypatch):
+    calls = []
+    monkeypatch.setattr(insights.sales_history, "history_through", lambda: None)
+    monkeypatch.setattr(insights, "_fetch", lambda view, cols, lo, hi, col: calls.append((view, lo, hi)) or [])
+    insights.load_orders(date(2026, 1, 1), date(2026, 3, 1))
+    assert calls == [("v_order_facts", date(2026, 1, 1), date(2026, 3, 1))]
+
+
+def test_history_lines_get_their_litres_from_the_pack(monkeypatch):
+    monkeypatch.setattr(insights.sales_history, "history_through", lambda: date(2026, 12, 30))
+    monkeypatch.setattr(insights, "_fetch", lambda view, cols, lo, hi, col: [
+        {"line_id": 7, "order_id": 3, "flavour": "Vanilla", "pack": "12 Cups", "quantity": 2, "line_total": 100},
+        {"line_id": 8, "order_id": 3, "flavour": "Vanilla", "pack": "18 Pack", "quantity": 1, "line_total": 50}])
+    lines = insights.load_lines(date(2026, 1, 1), date(2026, 2, 1))
+    assert [(l["order_id"], l["unit_volume_ml"], l["units_per_pack"]) for l in lines] == [("h3", 150, 12), ("h3", 0, 1)]
+    facts = insights.build_facts([_order("h3", "2026-01-05", 1, 150)], lines)
+    assert round(sum(f["litres"] for f in facts), 1) == 3.6

@@ -15,6 +15,7 @@ import statistics
 from datetime import date, timedelta
 
 import order_engine as oe
+import sales_history
 from mis_sales import HEAD_ROLE_TO_BU_CITY, PRODUCT_LINES, label_for_bu, product_line
 
 DIMENSIONS = {
@@ -27,7 +28,9 @@ NOT_SET = "Not set"
 HISTORY_DAYS = 400
 MAX_ROWS = 300          # rows returned for one split
 MAX_FACETS = 80
-MAX_SPAN_DAYS = 800     # longest period one request may ask for
+MAX_SPAN_DAYS = 1100    # longest period one request may ask for (about three years)
+ITEM_DIMS = ('product', 'flavour', 'pack')
+ITEM_DETAIL_DAYS = 400  # longer periods skip the item lines unless a split or filter needs them: much less to fetch
 
 
 # ── dates ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -80,6 +83,11 @@ def _bucket_index(d: date, start: date, grain: str) -> int:
 
 # ── facts ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+def client_key(name) -> str:
+    """One client, however the name was spaced or capitalised in the old workbook and in Order Desk."""
+    return " ".join(str(name or "").lower().split()) or "(no name)"
+
+
 def _client_city_of(bu, client_city):
     if bu:
         return bu.split(" - ")[0]
@@ -91,11 +99,13 @@ def build_facts(orders: list, lines: list) -> list:
     by_order: dict = {}
     for l in lines:
         by_order.setdefault(l["order_id"], []).append(l)
-    facts = []
+    facts, names = [], {}
     for o in orders:
+        key = client_key(o.get("client_name"))
+        names.setdefault(key, o.get("client_name") or "(no name)")     # one display name per client
         base = {
-            "order_id": o["order_id"], "date": str(o["order_date"])[:10], "client_id": o.get("client_id"),
-            "client": o.get("client_name") or "(no name)", "bu": label_for_bu(o.get("business_unit")),
+            "order_id": o["order_id"], "date": str(o["order_date"])[:10], "client_id": key,
+            "client": names[key], "bu": label_for_bu(o.get("business_unit")),
             "bu_raw": o.get("business_unit"), "bu_source": o.get("business_unit_source"),
             "city": _client_city_of(o.get("business_unit"), o.get("client_city")),
             "rep": o.get("salesperson_name") or NOT_SET,
@@ -245,7 +255,7 @@ def _facets(facts: list) -> dict:
 
 
 def analyse(facts: list, credit_notes: list, start: date, end: date, compare: str = "prev", group: str = "bu",
-            grain: str = "auto", filters: dict | None = None, role=None, picker=None) -> dict:
+            grain: str = "auto", filters: dict | None = None, role=None, picker=None, items: bool = True) -> dict:
     """facts: from build_facts for the period and the comparison period; credit_notes: {client_id, amount, date, bu_raw}."""
     if group not in DIMENSIONS:
         raise ValueError("Unknown way to split the sales")
@@ -282,12 +292,15 @@ def analyse(facts: list, credit_notes: list, start: date, end: date, compare: st
             elif dim == "city":
                 rows = [c for c in rows if _client_city_of(c.get("bu_raw"), c.get("client_city")) in wanted]
             elif dim == "client":
-                rows = [c for c in rows if (c.get("client") or "(no name)") in wanted]
+                keys = {client_key(w) for w in wanted}
+                rows = [c for c in rows if client_key(c.get("client")) in keys]
         return round(sum(float(c["amount"] or 0) for c in rows), 2)
 
     cn_cur = cn_total(start, end)
     cn_prev = cn_total(comp[0], comp[1]) if comp else None
     kpis = {k: _delta(t_cur[k], t_prev[k] if t_prev else None) for k in ("sales", "orders", "clients", "aov", "qty", "litres")}
+    if not items:
+        kpis["qty"] = kpis["litres"] = None
     kpis["credit_notes"] = _delta(cn_cur, cn_prev) if cn_cur is not None else None
     kpis["net"] = (_delta(round(t_cur["sales"] - cn_cur, 2), round(t_prev["sales"] - cn_prev, 2) if t_prev and cn_prev is not None else None)
                    if cn_cur is not None else None)
@@ -295,11 +308,11 @@ def analyse(facts: list, credit_notes: list, start: date, end: date, compare: st
         "period": {"start": start.isoformat(), "end": end.isoformat(), "days": (end - start).days + 1},
         "compare": ({"mode": compare, "start": comp[0].isoformat(), "end": comp[1].isoformat(), "label": comp[2]} if comp else None),
         "scope": scope_label, "filters": {k: sorted(v) for k, v in filters.items()},
-        "kpis": kpis,
+        "kpis": kpis, "items": items,
         "trend": _trend(cur, prev, start, end, comp, grain),
         "breakdown": _breakdown(cur, prev, group),
         "weekday": _breakdown(cur, prev, "weekday")["rows"],
-        "quality": _quality(cur),
+        "quality": {**_quality(cur), **({} if items else {"no_item_detail_pct": 0.0})},
         "facets": _facets(cur_all),
         "dimensions": DIMENSIONS,
     }
@@ -308,6 +321,7 @@ def analyse(facts: list, credit_notes: list, start: date, end: date, compare: st
 # ── clients ────────────────────────────────────────────────────────────────────────────────────────────────
 
 LATE_FACTOR, LOST_FACTOR = 1.5, 3.0
+DORMANT_AFTER_DAYS = 180
 MIN_ORDERS_FOR_RHYTHM = 3
 
 
@@ -320,7 +334,8 @@ def client_analysis(orders: list, start: date, end: date, role=None, picker=None
     for o in orders:
         bu = o.get("business_unit")
         if city is None or (bu and bu.split(" - ")[0] == city):
-            scoped.append({**o, "date": str(o["order_date"])[:10], "amount": float(o.get("total_amount") or 0)})
+            scoped.append({**o, "client_id": client_key(o.get("client_name")), "date": str(o["order_date"])[:10],
+                           "amount": float(o.get("total_amount") or 0)})
     comp = comparison_window(start, end, compare)
     lo, hi = start.isoformat(), end.isoformat()
     in_period = [o for o in scoped if lo <= o["date"] <= hi]
@@ -386,6 +401,8 @@ def client_analysis(orders: list, start: date, end: date, role=None, picker=None
         row = {"client_id": cid, "client": names[cid][0], "bu": names[cid][1], "last_order": days[-1].isoformat(),
                "days_since": since, "usual_gap": round(median_gap, 1), "orders": len(days),
                "monthly_value": round(sum(recent) / 3.0, 2)}
+        if since > DORMANT_AFTER_DAYS:
+            continue                     # gone long ago: not news, and it would bury the recent ones
         if since >= 45 and since > LOST_FACTOR * median_gap:
             lost.append(row)
         elif since >= 14 and since > LATE_FACTOR * median_gap:
@@ -488,43 +505,85 @@ def _fetch(view: str, cols: str, lo: date, hi: date, order_col: str) -> list:
 ORDER_COLS = ("order_id, order_date, client_id, client_name, client_city, business_unit, business_unit_source, "
               "salesperson_name, total_amount, source")
 LINE_COLS = "line_id, order_id, flavour, pack, units_per_pack, unit_volume_ml, quantity, line_total"
+HIST_ORDER_COLS = "order_id, order_date, client_name, client_city, business_unit, business_unit_source, salesperson_name, total_amount"
+HIST_LINE_COLS = "line_id, order_id, flavour, pack, quantity, line_total"
+# Packs in the old workbook: (ml per unit, units per pack). Packs not listed (18 Pack, 36 Pack, UP Tubs...) count no litres.
+HISTORY_PACKS = {"4L Bulk": (4000, 1), "12 Cups": (150, 12), "500ml": (500, 1), "450ml": (450, 1), "150ml": (150, 1), "100ml": (100, 1)}
+
+
+def _live_after(cutoff, lo: date) -> date:
+    """Live orders count only after the imported history ends, so a day is never counted twice."""
+    return max(lo, cutoff + timedelta(days=1)) if cutoff else lo
 
 
 def load_orders(lo: date, hi: date) -> list:
-    return _fetch("v_order_facts", ORDER_COLS, lo, hi, "order_id")
-
-
-def load_lines(lo: date, hi: date) -> list:
-    return _fetch("v_line_facts", LINE_COLS, lo, hi, "line_id")
-
-
-def load_credit_notes(lo: date, hi: date, client_info: dict) -> list:
-    sb = oe._sb()
-    rows = oe._fetch_all_pages(lambda a, b: (
-        sb.schema("sales").from_("credit_notes").select("client_id, amount, created_at")
-        .neq("status", "cancelled").gte("created_at", f"{lo.isoformat()}T00:00:00+05:30")
-        .lte("created_at", f"{hi.isoformat()}T23:59:59.999+05:30").order("id").range(a, b)))
+    cutoff = sales_history.history_through()
     out = []
-    for r in rows:
-        info = client_info.get(r["client_id"], {})
-        out.append({"client_id": r["client_id"], "amount": r["amount"], "date": oe._ist_date_str(r["created_at"]),
-                    "bu_raw": info.get("business_unit"), "client_city": info.get("client_city"),
-                    "client": info.get("client_name")})
+    if cutoff and lo <= cutoff:
+        for o in _fetch("v_history_order_facts", HIST_ORDER_COLS, lo, min(hi, cutoff), "order_id"):
+            out.append({**o, "order_id": f"h{o['order_id']}", "client_id": None})
+    start = _live_after(cutoff, lo)
+    if start <= hi:
+        out += _fetch("v_order_facts", ORDER_COLS, start, hi, "order_id")
     return out
 
 
-def _client_info(orders: list) -> dict:
-    return {o["client_id"]: o for o in orders}
+def load_lines(lo: date, hi: date) -> list:
+    cutoff = sales_history.history_through()
+    out = []
+    if cutoff and lo <= cutoff:
+        for l in _fetch("v_history_line_facts", HIST_LINE_COLS, lo, min(hi, cutoff), "line_id"):
+            ml, per = HISTORY_PACKS.get(l.get("pack"), (0, 1))
+            out.append({**l, "order_id": f"h{l['order_id']}", "line_id": f"h{l['line_id']}", "unit_volume_ml": ml, "units_per_pack": per})
+    start = _live_after(cutoff, lo)
+    if start <= hi:
+        out += _fetch("v_line_facts", LINE_COLS, start, hi, "line_id")
+    return out
+
+
+def _client_rows(ids: list) -> dict:
+    sb = oe._sb()
+    out = {}
+    for i in range(0, len(ids), 200):
+        for c in (sb.schema("sales").from_("clients").select("id, business_name, city, business_unit")
+                  .in_("id", ids[i:i + 200]).execute().data or []):
+            out[c["id"]] = {"business_unit": c.get("business_unit"), "client_city": c.get("city"), "client_name": c.get("business_name")}
+    return out
+
+
+def load_credit_notes(lo: date, hi: date, client_info=None) -> list:
+    """Credit notes in the period: imported ones up to the end of the history, Order Desk's own after it."""
+    cutoff = sales_history.history_through()
+    out = []
+    if cutoff and lo <= cutoff:
+        for r in _fetch("v_history_credit_facts", "id, order_date, client_name, client_city, business_unit, amount", lo, min(hi, cutoff), "id"):
+            out.append({"client_id": None, "amount": r["amount"], "date": str(r["order_date"])[:10], "bu_raw": r["business_unit"],
+                        "client_city": r["client_city"], "client": r["client_name"]})
+    start = _live_after(cutoff, lo)
+    if start <= hi:
+        sb = oe._sb()
+        rows = oe._fetch_all_pages(lambda a, b: (
+            sb.schema("sales").from_("credit_notes").select("client_id, amount, created_at")
+            .neq("status", "cancelled").gte("created_at", f"{start.isoformat()}T00:00:00+05:30")
+            .lte("created_at", f"{hi.isoformat()}T23:59:59.999+05:30").order("id").range(a, b)))
+        info = _client_rows(sorted({r["client_id"] for r in rows if r.get("client_id")}))
+        for r in rows:
+            c = info.get(r["client_id"], {})
+            out.append({"client_id": r["client_id"], "amount": r["amount"], "date": oe._ist_date_str(r["created_at"]),
+                        "bu_raw": c.get("business_unit"), "client_city": c.get("client_city"), "client": c.get("client_name")})
+    return out
 
 
 def sales_analysis(start: date, end: date, compare="prev", group="bu", grain="auto", filters=None, role=None, picker=None) -> dict:
     comp = comparison_window(start, end, compare)
     lo = min(start, comp[0]) if comp else start
+    items = ((end - start).days <= ITEM_DETAIL_DAYS or group in ITEM_DIMS
+             or any(k in ITEM_DIMS and v for k, v in (filters or {}).items()))
     orders = load_orders(lo, end)
-    lines = load_lines(lo, end)
+    lines = load_lines(lo, end) if items else []
     facts = build_facts(orders, lines)
-    cns = load_credit_notes(lo, end, _client_info(orders))
-    return analyse(facts, cns, start, end, compare, group, grain, filters, role, picker)
+    cns = load_credit_notes(lo, end)
+    return analyse(facts, cns, start, end, compare, group, grain, filters, role, picker, items=items)
 
 
 def clients_analysis(start: date, end: date, compare="prev", role=None, picker=None) -> dict:

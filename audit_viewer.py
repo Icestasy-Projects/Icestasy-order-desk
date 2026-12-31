@@ -33,6 +33,7 @@ _ROUTES = [
     (None, r"^/api/client-requests$", "Asked for a new client to be added"),
     (None, r"^/api/client-requests/(\d+)/approve$", "Approved client request #{0}"),
     (None, r"^/api/client-requests/(\d+)/reject$", "Rejected client request #{0}"),
+    (None, r"^/api/admin/sales-history/done$", "Imported past sales from the old workbook"),
     (None, r"^/api/admin/clients/bulk-delete$", "Deleted clients in bulk"),
     (None, r"^/api/admin/clients/bulk-move$", "Moved clients in bulk"),
     (None, r"^/api/admin/clients/bulk-business-unit$", "Set or confirmed business units in bulk"),

@@ -4126,7 +4126,7 @@ const _AN_DIMS = [["bu", "Business unit"], ["city", "City"], ["rep", "Salesperso
                   ["flavour", "Flavour"], ["pack", "Pack"], ["weekday", "Weekday"], ["month", "Month"]];
 const _AN_DRILL = {bu: "client", city: "client", rep: "client", client: "product", product: "flavour", flavour: "client", pack: "client", weekday: "product", month: "bu"};
 const _AN_PRESETS = [["today", "Today"], ["yesterday", "Yesterday"], ["7d", "7 days"], ["30d", "30 days"], ["month", "This month"], ["lastmonth", "Last month"],
-                     ["quarter", "This quarter"], ["fy", "This FY"], ["12m", "12 months"], ["custom", "Custom"]];
+                     ["quarter", "This quarter"], ["fy", "This FY"], ["12m", "12 months"], ["3y", "3 years"], ["custom", "Custom"]];
 let _an = {preset: "month", start: "", end: "", compare: "prev", group: "bu", grain: "auto", filters: {}, cumulative: false, shell: false, data: null, seq: 0};
 try { const s = JSON.parse(localStorage.getItem("icestasy_an") || "{}"); for (const k of ["preset", "compare", "group", "grain"]) if (s[k]) _an[k] = s[k]; } catch (_) {}
 if (_an.preset === "custom") _an.preset = "month";
@@ -4147,6 +4147,7 @@ function _anRange(preset) {
   if (preset === "quarter") return [first(y, m - (m % 3)), t];
   if (preset === "fy") return [first(m >= 3 ? y : y - 1, 3), t];
   if (preset === "12m") return [_anAdd(first(y - 1, m + 1), 0), t];
+  if (preset === "3y") return [_anAdd(t, -1094), t];
   return [_an.start || first(y, m), _an.end || t];
 }
 const _anMoney = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
@@ -4203,16 +4204,22 @@ function _anShell() {
     <div class="an-card"><div class="an-card-h"><div class="an-card-t">Top clients</div><div class="an-sub" id="anCliNote"></div></div><div class="mis-wide" id="anTop"></div></div>
     <div class="an-grid2">
       <div class="an-card"><div class="an-card-t">Gone quiet</div><div class="an-sub">Ordering later than they usually do. Worth a call.</div><div class="mis-wide" id="anLate" style="margin-top:8px"></div></div>
-      <div class="an-card"><div class="an-card-t">New clients</div><div class="an-sub">First order in this period.</div><div class="mis-wide" id="anNew" style="margin-top:8px"></div></div>
+      <div class="an-card"><div class="an-card-t">New clients</div><div class="an-sub">First order in this period, and none in the 13 months before.</div><div class="mis-wide" id="anNew" style="margin-top:8px"></div></div>
     </div>
-    <div class="an-card"><div class="an-card-t">Probably lost</div><div class="an-sub">Silent for much longer than their usual gap.</div><div class="mis-wide" id="anLost" style="margin-top:8px"></div></div>
-    <div class="mis-note">Sales are before GST, for orders that are approved or later, by the day the order was created. An order's value is spread over its items; anything the items do not explain shows as "No item detail". Credit notes are shown beside sales.</div>`;
+    <div class="an-card"><div class="an-card-t">Probably lost</div><div class="an-sub">Silent for much longer than their usual gap. Clients silent for more than six months are left out.</div><div class="mis-wide" id="anLost" style="margin-top:8px"></div></div>
+    <div class="mis-note">Sales are before GST, for orders that are approved or later, by the day the order was created. An order's value is spread over its items; anything the items do not explain shows as "No item detail". Credit notes are shown beside sales.</div>
+    ${IS_STRICT_ADMIN ? `<div class="an-card" id="anHist"><div class="an-card-t">Past sales</div>
+      <div class="an-sub" id="anHistStatus" style="margin:4px 0 8px">Checking…</div>
+      <div class="an-bar" style="margin:0"><input type="file" id="anHistFile" accept=".jsonl,.txt,.json" class="an-sel">
+        <button type="button" class="btn-option btn-sm" id="anHistGo">Import file</button></div>
+      <div class="an-sub" id="anHistMsg" style="margin-top:8px"></div></div>` : ""}`;
   const root = document.getElementById("anRoot");
   root.addEventListener("click", ev => {
     const pr = ev.target.closest("[data-preset]"); if (pr) { _anPreset(pr.dataset.preset); return; }
     const rm = ev.target.closest("[data-rmf]"); if (rm) { _anRemoveFilter(rm.dataset.rmf, rm.dataset.val); return; }
     const row = ev.target.closest("tr[data-key]"); if (row) { _anDrill(row.dataset.dim, row.dataset.key); return; }
     if (ev.target.id === "anExport") window.location = "/api/insights/export?" + _anQuery();
+    if (ev.target.id === "anHistGo") anImportHistory();
   });
   root.addEventListener("change", ev => {
     const id = ev.target.id;
@@ -4227,6 +4234,51 @@ function _anShell() {
     else if (id === "anFVal" && ev.target.value) _anAddFilter(document.getElementById("anFDim").value, ev.target.value);
   });
   _an.shell = true;
+  if (IS_STRICT_ADMIN) anHistoryStatus();
+}
+
+async function anHistoryStatus() {
+  const el = document.getElementById("anHistStatus"); if (!el) return;
+  try {
+    const d = await fetch("/api/admin/sales-history/status").then(r => r.json());
+    if (!d.ok) throw new Error(d.error);
+    el.textContent = d.invoices
+      ? `${_anNum(d.invoices)} past invoices loaded, from ${_anDay(d.first)} to ${_anDay(d.last)}. Orders placed in Order Desk count only after ${_anDay(d.last)}.`
+      : "No past sales loaded yet. Import the file made from the old workbook so comparisons have something to compare with.";
+    el.dataset.n = d.invoices;
+  } catch (e) { el.textContent = "Could not check the past sales."; }
+}
+
+async function anImportHistory() {
+  const f = document.getElementById("anHistFile").files[0], msg = document.getElementById("anHistMsg"), btn = document.getElementById("anHistGo");
+  if (!f) { msg.textContent = "Choose the file first."; return; }
+  const had = Number(document.getElementById("anHistStatus").dataset.n || 0);
+  if (!await UI.confirm(had ? `Replace the ${_anNum(had)} past invoices already loaded with this file?\n\nThe old ones are removed first. Orders in Order Desk are not touched.` : "Load this file as past sales?\n\nIt only feeds the Sales MIS. Orders in Order Desk are not touched.", {okLabel: "Import", danger: false})) return;
+  btn.disabled = true; msg.textContent = "Reading the file…";
+  try {
+    const lines = (await f.text()).split("\n").filter(Boolean);
+    const rows = lines.map(l => JSON.parse(l));
+    const chunks = []; let cur = [];
+    for (const r of rows) { if (r[0] === "i" && cur.length >= 4000) { chunks.push(cur); cur = []; } cur.push(r); }
+    if (cur.length) chunks.push(cur);
+    let sent = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      let ok = false, err = "";
+      for (let tryNo = 0; tryNo < 3 && !ok; tryNo++) {
+        const d = await fetch("/api/admin/sales-history/chunk", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rows: chunks[i], reset: i === 0})}).then(r => r.json()).catch(e => ({ok: false, error: String(e)}));
+        ok = !!d.ok; err = d.error || "";
+        if (!ok && tryNo === 2) throw new Error(err || "A piece did not go through");
+      }
+      sent += chunks[i].length;
+      msg.textContent = `Importing… ${Math.round((i + 1) / chunks.length * 100)}% (${_anNum(sent)} of ${_anNum(rows.length)} rows)`;
+    }
+    await fetch("/api/admin/sales-history/done", {method: "POST"});
+    msg.textContent = "Done. The analysis now includes the past sales.";
+    UI.toast("Past sales imported", {type: "success"});
+    anHistoryStatus(); _an.clientsLoaded = false; loadAnalysis();
+  } catch (e) {
+    msg.innerHTML = `<span class="opt-error">Stopped: ${escapeHtml(e.message || e)}. Nothing is lost: choose the same file and import again.</span>`;
+  } finally { btn.disabled = false; }
 }
 
 function _anPreset(p) {
@@ -4314,7 +4366,7 @@ function _anRenderKpis(d) {
     card("Orders", k.orders, _anNum(k.orders.cur), _anSpark(pts, "orders")) +
     card("Clients ordered", k.clients, _anNum(k.clients.cur)) +
     card("Average order", k.aov, _anCompact(k.aov.cur)) +
-    card("Litres", k.litres, _anNum(k.litres.cur)) +
+    (k.litres ? card("Litres", k.litres, _anNum(k.litres.cur)) : "") +
     (cn ? card("Credit notes", cn, _anCompact(cn.cur), "", true) : "") +
     (net ? card("Net of credit notes", net, _anCompact(net.cur)) : "");
 }
