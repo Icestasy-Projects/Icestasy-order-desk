@@ -1,0 +1,232 @@
+"""Clean the raw Tally reports into past-sales rows (Sales Register, Credit Note Register) and into opening-balance
+rows (Pending Bills), so nobody has to tidy them by hand any more.
+
+The registers are Tally's own Excel exports: company name and address at the top, a title and period, then per voucher
+one row with the party, consignee, voucher number, quantity and value, followed by one row per item ("Flavour - Bulk").
+What the old workbook added by hand, this fills in from Order Desk's client list: the Tally party name is the client's
+business name, so the business unit comes from the client. Anything that does not match is listed, never guessed.
+
+Nothing here reads or writes the database: `sales_history_rows` takes the clients as arguments. The routes in app.py do
+the fetching and writing. The rows come out in the same format as the Past sales import (see sales_history.py).
+"""
+import io
+import re
+from datetime import date, datetime, timedelta
+
+PACKS = {"bulk": "4L Bulk", "4 ltrs": "4L Bulk", "4 ltr": "4L Bulk", "12 square": "12 Cups", "12 pack": "12 Cups"}
+CANCELLED = "cancelled"
+MAX_BYTES = 4_000_000
+_PERIOD = re.compile(r"(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+to\s+(\d{1,2}-[A-Za-z]{3}-\d{2,4})")
+
+
+class ReportError(ValueError):
+    pass
+
+
+def norm(s) -> str:
+    """Names are matched ignoring case, spacing and punctuation, the same way everywhere else in the app."""
+    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+
+
+def _day(text) -> date:
+    for fmt in ("%d-%b-%y", "%d-%b-%Y"):
+        try:
+            return datetime.strptime(text.strip(), fmt).date()
+        except ValueError:
+            pass
+    raise ReportError(f"Cannot read the date '{text}'")
+
+
+def _num(v) -> float:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+
+def _rows(data: bytes):
+    if len(data) > MAX_BYTES:
+        raise ReportError("This file is too big to upload (over 4 MB). Export one month at a time.")
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception:
+        raise ReportError("This is not an Excel (.xlsx) file")
+    return [tuple(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
+
+
+def read_report(data: bytes, filename: str = "") -> dict:
+    """-> {kind: 'sales'|'credit'|'pending', ...}. Raises ReportError naming what is wrong."""
+    rows = _rows(data)
+    if not rows:
+        raise ReportError("The file is empty")
+    first = [str(c).strip() for c in rows[0] if c not in (None, "")]
+    if first and first[0].lower() == "group :" or any(str(c).strip().lower() == "pending bills" for r in rows[:3] for c in r if c):
+        return read_pending(rows)
+    hi = next((i for i, r in enumerate(rows[:30]) if r and str(r[0]).strip() == "Date" and str(r[1] or "").strip() == "Particulars"), None)
+    if hi is None:
+        raise ReportError("This does not look like a Tally Sales Register, Credit Note Register or Pending Bills report")
+    title = " ".join(str(c) for r in rows[:hi] for c in r if c).lower()
+    kind = "credit" if "credit note" in title else "sales"
+    period = next((_PERIOD.search(str(c)) for r in rows[:hi] for c in r[:1] if c and _PERIOD.search(str(c))), None)
+    if not period:
+        raise ReportError("The period line (for example 1-Dec-26 to 31-Dec-26) is missing")
+    return {"kind": kind, "company": str(rows[0][0] or "").strip(), "start": _day(period.group(1)), "end": _day(period.group(2)),
+            "vouchers": _vouchers(rows, hi), "grand_total": _grand_total(rows, hi), "filename": filename}
+
+
+def _vouchers(rows, hi):
+    out, cur = [], None
+    for r in rows[hi + 1:]:
+        r = tuple(r) + (None,) * (16 - len(r))
+        if str(r[1] or "").strip().lower() == "grand total":
+            break
+        if isinstance(r[0], (datetime, date)):
+            cur = {"date": r[0].date() if isinstance(r[0], datetime) else r[0], "party": str(r[1] or "").strip(),
+                   "consignee": str(r[2] or "").strip(), "type": str(r[4] or "").strip(), "no": str(r[5] or "").strip(),
+                   "ref": str(r[6] or "").strip(), "qty": r[7], "value": r[10], "gross": r[11], "lines": []}
+            out.append(cur)
+        elif cur is not None and r[1] not in (None, ""):
+            cur["lines"].append({"item": str(r[1]).strip(), "qty": _num(r[7]), "value": _num(r[10])})
+    return out
+
+
+def _grand_total(rows, hi):
+    for r in rows[hi + 1:]:
+        r = tuple(r) + (None,) * 12
+        if str(r[1] or "").strip().lower() == "grand total":
+            return {"qty": _num(r[7]), "value": _num(r[10]), "gross": _num(r[11])}
+    return None
+
+
+def read_pending(rows) -> dict:
+    """Tally 'Sundry Debtors / Pending Bills': a party row, its bills, then the party's total."""
+    period = next((_PERIOD.search(str(c)) for r in rows[:3] for c in r if c and _PERIOD.search(str(c))), None)
+    if not period:
+        raise ReportError("The period line is missing from the Pending Bills report")
+    parties, name, total = [], None, 0.0
+    hi = next((i for i, r in enumerate(rows[:10]) if str(r[0] or "").strip() == "Date"), 3)
+    for r in rows[hi + 2:]:
+        r = tuple(r) + (None,) * 7
+        if str(r[2] or "").strip() and r[0] is None and r[3] is None and r[4] is None:
+            name, total = str(r[2]).strip(), 0.0
+            parties.append({"name": name, "pending": 0.0, "bills": 0})
+        elif isinstance(r[0], (datetime, date)) and parties:
+            parties[-1]["pending"] = round(parties[-1]["pending"] + _num(r[4]), 2)
+            parties[-1]["bills"] += 1
+    return {"kind": "pending", "company": "", "start": _day(period.group(1)), "end": _day(period.group(2)),
+            "parties": [p for p in parties if p["bills"]], "grand_total": None}
+
+
+# ── cleaning ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def split_item(text: str) -> tuple:
+    """'Dakkhan Sitaphal - Bulk' -> ('Dakkhan Sitaphal', '4L Bulk'). Odd spacing is tidied."""
+    text = " ".join(str(text).split())
+    m = re.match(r"(.*?)\s+-\s+([^-]+)$", text)
+    flavour, pack = (m.group(1), m.group(2).strip()) if m else (text, "")
+    return flavour, PACKS.get(pack.lower(), pack)
+
+
+def flavour_key(s) -> str:
+    """Same flavour whatever the spelling: '&' = 'and', '(Frozen Dessert)' = '(FD)', case and spacing ignored."""
+    t = str(s or "").lower().replace("&", " and ").replace("frozen dessert", "fd")
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
+def company_label(name: str) -> str:
+    """'Test Foods Private Limited - Testville' -> 'Test Foods' (how the old workbook names who billed)."""
+    name = " ".join(str(name or "").split())
+    return re.split(r"\s+(?:Private|Pvt|Limited|Ltd|LLP)\b|\s+-\s+", name, maxsplit=1, flags=re.I)[0][:80]
+
+
+def outlet_lookup(history: list) -> dict:
+    """history: [{billing_party, client_name, rep, invoice_date}] from the imported past sales, newest first.
+    -> {normalised party: {"client": outlet name, "rep": salesperson, "several": bool}}.
+    The old workbook named the outlet by hand ("Test Cafe - East") where Tally has the billing company
+    ("Test Foods Pvt Ltd"). One party that fed several outlets is marked "several": we cannot tell which one."""
+    seen = {}
+    for h in history:
+        k = norm(h.get("billing_party"))
+        if not k:
+            continue
+        e = seen.setdefault(k, {"outlets": {}, "rep": None})
+        e["outlets"].setdefault(h.get("client_name"), h.get("rep"))
+        e["rep"] = e["rep"] or h.get("rep")
+    return {k: {"client": next(iter(e["outlets"])), "rep": e["rep"], "several": len(e["outlets"]) > 1}
+            for k, e in seen.items()}
+
+
+def sales_history_rows(report: dict, clients: list, outlets: dict | None = None, first_id: int = 1, flavours: list | None = None) -> dict:
+    """clients: [{business_name, business_unit}]; outlets: outlet_lookup(...) from the past sales already loaded.
+    -> {rows (import format), summary, unmatched, several, problems}."""
+    by_key = {}
+    for c in clients:
+        by_key.setdefault(norm(c["business_name"]), c)
+    credit_file = report["kind"] == "credit"
+    outlets = outlets or {}
+    canon = {flavour_key(n): n for n in (flavours or [])}
+    odd_items = {}
+    rows, unmatched, several, problems = [], {}, {}, []
+    cancelled = skipped = 0
+    inv_id = first_id
+    totals = {"vouchers": 0, "pre_gst": 0.0, "lines": 0}
+    for v in report["vouchers"]:
+        if v["party"].strip().lower() == CANCELLED or v["value"] is None:
+            cancelled += 1
+            continue
+        if not v["lines"]:
+            skipped += 1
+            problems.append(f"{v['no']}: no item lines, kept as one total")
+        is_credit = credit_file or "credit note" in v["type"].lower()
+        sign = -1 if is_credit else 1
+        client = by_key.get(norm(v["party"]))
+        if client is None:
+            unmatched.setdefault(v["party"], 0)
+            unmatched[v["party"]] += 1
+        known = outlets.get(norm(v["party"])) or {}
+        if known.get("several"):
+            several[v["party"]] = several.get(v["party"], 0) + 1
+        outlet = known.get("client") if known and not known.get("several") else None
+        value, qty = round(_num(v["value"]), 2), _num(v["qty"])
+        line_sum = round(sum(l["value"] for l in v["lines"]), 2)
+        if v["lines"] and abs(line_sum - value) > 1:
+            problems.append(f"{v['no']}: items add to {line_sum:,.2f} but the voucher says {value:,.2f}")
+        rows.append(["i", inv_id, v["date"].isoformat(), (client or {}).get("business_unit"), v["no"], v["party"],
+                     outlet or v["party"], known.get("rep"), company_label(report["company"]),
+                     1 if is_credit else 0, round(sign * qty, 2), round(sign * value, 2), round(sign * _num(v["gross"]), 2)])
+        for l in v["lines"]:
+            flavour, pack = split_item(l["item"])
+            if canon:
+                if flavour_key(flavour) in canon:
+                    flavour = canon[flavour_key(flavour)]
+                else:
+                    odd_items[flavour] = odd_items.get(flavour, 0) + 1
+            rows.append(["l", inv_id, flavour, pack, "Icestasy", round(sign * l["qty"], 2), round(sign * l["value"], 2)])
+            totals["lines"] += 1
+        totals["vouchers"] += 1
+        totals["pre_gst"] = round(totals["pre_gst"] + sign * value, 2)
+        inv_id += 1
+    gt = report.get("grand_total")
+    tie = None
+    if gt is not None:
+        expected = round(gt["value"] * (-1 if credit_file else 1), 2)
+        tie = {"report_total": expected, "cleaned_total": totals["pre_gst"], "matches": abs(expected - totals["pre_gst"]) <= 1}
+    return {"rows": rows, "summary": {**totals, "cancelled": cancelled, "no_items": skipped, "tie_out": tie,
+                                      "kind": report["kind"], "start": report["start"].isoformat(), "end": report["end"].isoformat(),
+                                      "company": report["company"]},
+            "unmatched": sorted(({"name": n, "vouchers": c} for n, c in unmatched.items()), key=lambda x: -x["vouchers"]),
+            "odd_items": sorted(({"name": n, "vouchers": c} for n, c in odd_items.items()), key=lambda x: -x["vouchers"]),
+            "several": sorted(({"name": n, "vouchers": c} for n, c in several.items()), key=lambda x: -x["vouchers"]),
+            "problems": problems[:50]}
+
+
+def opening_rows(report: dict, clients: list) -> dict:
+    """Pending Bills -> rows for the opening-balances check: every party owes us (Dr). Unmatched parties are listed."""
+    by_key = {norm(c["business_name"]): c for c in clients}
+    rows, unmatched = [], []
+    for p in report["parties"]:
+        c = by_key.get(norm(p["name"]))
+        if c is None:
+            unmatched.append({"name": p["name"], "pending": p["pending"]})
+        elif p["pending"]:
+            rows.append({"client_id": c["id"], "name": c["business_name"], "balance": p["pending"], "side": "Dr"})
+    return {"rows": rows, "unmatched": unmatched, "as_on_suggested": (report["end"] + timedelta(days=1)).isoformat(),
+            "total": round(sum(r["balance"] for r in rows), 2)}

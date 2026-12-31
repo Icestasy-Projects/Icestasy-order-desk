@@ -99,6 +99,52 @@ def import_chunk(rows, reset: bool = False) -> dict:
     return {"invoices": len(invoices), "lines": len(lines)}
 
 
+def next_id() -> int:
+    rows = oe._sb().schema("sales").from_("history_invoices").select("id").order("id", desc=True).limit(1).execute().data
+    return (rows[0]["id"] if rows else 0) + 1
+
+
+def replace_period(rows, start: str, end: str) -> dict:
+    """Load cleaned Tally rows (ids from next_id()): an invoice already held with the same number inside the report's own
+    dates is replaced, so loading a month twice, or after the workbook import, never counts anything twice."""
+    day0, day1 = date.fromisoformat(start), date.fromisoformat(end)
+    invoices, lines = parse_rows(rows) if len(rows) <= MAX_CHUNK_ROWS else _parse_all(rows)
+    if any(not (day0 <= date.fromisoformat(i["invoice_date"]) <= day1) for i in invoices):
+        raise HistoryError("A voucher is dated outside the report's own period")
+    sb = oe._sb()
+    numbers = sorted({i["invoice_no"] for i in invoices if i["invoice_no"]})
+    removed = 0
+    for k in range(0, len(numbers), 100):
+        old = (sb.schema("sales").from_("history_invoices").select("id").in_("invoice_no", numbers[k:k + 100])
+               .gte("invoice_date", day0.isoformat()).lte("invoice_date", day1.isoformat()).execute().data or [])
+        ids = [o["id"] for o in old]
+        if ids:
+            sb.schema("sales").from_("history_invoices").delete().in_("id", ids).execute()  # item rows go with them
+            removed += len(ids)
+    for k in range(0, len(invoices), 500):
+        sb.schema("sales").from_("history_invoices").insert(invoices[k:k + 500]).execute()
+    for k in range(0, len(lines), 1000):
+        sb.schema("sales").from_("history_lines").insert(lines[k:k + 1000]).execute()
+    _through_cache["at"] = 0.0
+    return {"invoices": len(invoices), "lines": len(lines), "replaced": removed}
+
+
+def _parse_all(rows):
+    inv, lin = [], []
+    cut = [0]
+    for i in range(MAX_CHUNK_ROWS, len(rows), MAX_CHUNK_ROWS):
+        while i < len(rows) and rows[i][0] != "i":
+            i += 1
+        cut.append(i)
+    cut.append(len(rows))
+    for a, b in zip(cut, cut[1:]):
+        if a < b:
+            x, y = parse_rows(rows[a:b])
+            inv += x
+            lin += y
+    return inv, lin
+
+
 def status() -> dict:
     sb = oe._sb()
     first = sb.schema("sales").from_("history_invoices").select("invoice_date").order("invoice_date").limit(1).execute().data

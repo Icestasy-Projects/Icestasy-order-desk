@@ -213,6 +213,7 @@
 .an-chip:hover { border-color:var(--brand); color:var(--brand); }
 .an-chip.active { background:var(--brand); border-color:var(--brand); color:var(--on-brand); }
 .an-sel, .an-date { border:1px solid var(--slate-200); background:var(--white); color:var(--slate-700); border-radius:10px; padding:6px 10px; font-size:13px; font-family:inherit; }
+input[type=file].an-sel { max-width:100%; box-sizing:border-box; }
 .an-sp { flex:1; }
 .an-filters { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 14px; }
 .an-fchip { background:var(--brand-soft); color:var(--brand); border-radius:999px; padding:4px 6px 4px 12px; font-size:12.5px; font-weight:700; display:inline-flex; gap:6px; align-items:center; }
@@ -4212,7 +4213,12 @@ function _anShell() {
       <div class="an-sub" id="anHistStatus" style="margin:4px 0 8px">Checking…</div>
       <div class="an-bar" style="margin:0"><input type="file" id="anHistFile" accept=".jsonl,.txt,.json" class="an-sel">
         <button type="button" class="btn-option btn-sm" id="anHistGo">Import file</button></div>
-      <div class="an-sub" id="anHistMsg" style="margin-top:8px"></div></div>` : ""}`;
+      <div class="an-sub" id="anHistMsg" style="margin-top:8px"></div></div>
+    <div class="an-card" id="anTally"><div class="an-card-t">Tally reports</div>
+      <div class="an-sub" style="margin:4px 0 8px">Choose a Sales Register, Credit Note Register or Pending Bills file exactly as Tally exports it (Excel). It is cleaned here: nothing is saved until you check the result and load it.</div>
+      <div class="an-bar" style="margin:0"><input type="file" id="anTallyFile" accept=".xlsx" class="an-sel">
+        <button type="button" class="btn-option btn-sm" id="anTallyCheck">Check file</button></div>
+      <div class="an-sub" id="anTallyMsg" style="margin-top:8px"></div><div id="anTallyOut"></div></div>` : ""}`;
   const root = document.getElementById("anRoot");
   root.addEventListener("click", ev => {
     const pr = ev.target.closest("[data-preset]"); if (pr) { _anPreset(pr.dataset.preset); return; }
@@ -4220,6 +4226,7 @@ function _anShell() {
     const row = ev.target.closest("tr[data-key]"); if (row) { _anDrill(row.dataset.dim, row.dataset.key); return; }
     if (ev.target.id === "anExport") window.location = "/api/insights/export?" + _anQuery();
     if (ev.target.id === "anHistGo") anImportHistory();
+    if (ev.target.id === "anTallyCheck") anTallyReport(false);
   });
   root.addEventListener("change", ev => {
     const id = ev.target.id;
@@ -4247,6 +4254,32 @@ async function anHistoryStatus() {
       : "No past sales loaded yet. Import the file made from the old workbook so comparisons have something to compare with.";
     el.dataset.n = d.invoices;
   } catch (e) { el.textContent = "Could not check the past sales."; }
+}
+
+async function anTallyReport(commit) {
+  const f = document.getElementById("anTallyFile").files[0], msg = document.getElementById("anTallyMsg"), out = document.getElementById("anTallyOut");
+  if (!f) { msg.textContent = "Choose the Tally file first."; return; }
+  const fd = new FormData(); fd.append("file", f); if (commit) fd.append("commit", "1");
+  msg.textContent = commit ? "Loading…" : "Checking…"; if (!commit) out.innerHTML = "";
+  let d;
+  try { d = await fetch("/api/admin/tally-report", {method: "POST", body: fd}).then(r => r.json()); }
+  catch (e) { msg.textContent = "Could not reach the server. Try again."; return; }
+  if (!d.ok && !d.summary) { msg.innerHTML = `<span class="opt-error">${escapeHtml(d.error || "Could not read this file")}</span>`; return; }
+  const list = (a, label) => a && a.length ? `<div class="an-sub" style="margin-top:6px"><b>${label}</b> (${a.length}): ${a.slice(0, 12).map(x => escapeHtml(x.name) + (x.vouchers ? ` ×${x.vouchers}` : ` ₹${_anNum(Math.round(x.pending))}`)).join("; ")}${a.length > 12 ? "; …" : ""}</div>` : "";
+  if (d.kind === "pending") {
+    msg.textContent = `Pending Bills ${_anDay(d.period[0])} to ${_anDay(d.period[1])}: ${d.parties} clients owe ₹${_anNum(Math.round(d.total))}; ${d.matched} match a client in Order Desk.`;
+    out.innerHTML = list(d.unmatched, "Not in Order Desk, fix the name in Tally or add the client") + `<div class="an-sub" style="margin-top:6px">Checking only. Setting opening balances stays a separate step, as on ${_anDay(d.as_on_suggested)} or your go-live day.</div>`;
+    return;
+  }
+  const s = d.summary, tie = s.tie_out;
+  if (!d.ok) msg.innerHTML = `<span class="opt-error">${escapeHtml(d.error)}</span>`;
+  else if (d.committed) { msg.textContent = `Loaded ${_anNum(d.load.invoices)} vouchers (${d.load.replaced} already there were replaced). The analysis now includes them.`; UI.toast("Tally report loaded", {type: "success"}); _an.clientsLoaded = false; anHistoryStatus(); loadAnalysis(); out.innerHTML = ""; return; }
+  else msg.textContent = `${s.kind === "credit" ? "Credit notes" : "Sales"} ${_anDay(s.start)} to ${_anDay(s.end)}: ${_anNum(s.vouchers)} vouchers, ${_anNum(s.lines)} item lines, ₹${_anNum(Math.round(Math.abs(s.pre_gst)))} before GST.` + (tie ? (tie.matches ? " Matches the report's Grand Total." : " DOES NOT match the report's Grand Total.") : "");
+  out.innerHTML = list(d.unmatched, "Not in Order Desk's clients, so no business unit") + list(d.several, "One billing company, several outlets: kept under the company name") + list(d.odd_items, "Flavour not in Order Desk's flavour list, kept as written")
+    + (d.problems && d.problems.length ? `<div class="an-sub" style="margin-top:6px"><b>Look at</b>: ${d.problems.slice(0, 6).map(escapeHtml).join("; ")}</div>` : "")
+    + (d.ok && !d.committed ? `<div class="an-bar" style="margin:10px 0 0"><button type="button" class="btn-option btn-sm" id="anTallyLoad">Load as past sales</button></div>` : "");
+  const b = document.getElementById("anTallyLoad");
+  if (b) b.onclick = async () => { if (await UI.confirm(`Load these ${_anNum(s.vouchers)} vouchers as past sales?\n\nVouchers with the same number in these dates are replaced. Orders in Order Desk are not touched.`, {okLabel: "Load", danger: false})) anTallyReport(true); };
 }
 
 async function anImportHistory() {
