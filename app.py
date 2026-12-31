@@ -1168,6 +1168,66 @@ def api_mis_sales():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+def _insights_args():
+    """Period, comparison, split and drill-down filters from the query string, for the Sales MIS analysis."""
+    import insights
+    a = request.args
+    today = _today_ist()
+    start = insights.parse_day(a["start"], "start") if a.get("start") else today.replace(day=1)
+    end = insights.parse_day(a["end"], "end") if a.get("end") else today
+    compare = a.get("compare") if a.get("compare") in ("prev", "yoy", "none") else "prev"
+    filters = {dim: [v for v in a.getlist("f_" + dim) if v][:20] for dim in insights.DIMENSIONS if a.getlist("f_" + dim)}
+    return {"start": start, "end": end, "compare": compare, "group": a.get("group") or "bu",
+            "grain": a.get("grain") or "auto", "filters": filters,
+            "role": session.get("role"), "picker": a.get("bu") or None}
+
+
+@app.route("/api/insights")
+@broad_view_required
+def api_insights():
+    """Sales analysis for the MIS page: any period, compared, split any way. Region heads see only their city."""
+    try:
+        import insights
+        return jsonify({"ok": True, **insights.sales_analysis(**_insights_args())})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/insights/clients")
+@broad_view_required
+def api_insights_clients():
+    """Top clients, new clients, clients gone quiet and sales concentration for the same period."""
+    try:
+        import insights
+        a = _insights_args()
+        return jsonify({"ok": True, **insights.clients_analysis(a["start"], a["end"], a["compare"], a["role"], a["picker"])})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/insights/export")
+@broad_view_required
+def api_insights_export():
+    """The current analysis (and the client lists) as an Excel workbook."""
+    try:
+        import insights
+        a = _insights_args()
+        result = insights.sales_analysis(**a)
+        clients = insights.clients_analysis(a["start"], a["end"], a["compare"], a["role"], a["picker"])
+        buf = insights.build_workbook(result, clients)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    name = f"sales-analysis-{a['start'].isoformat()}-to-{a['end'].isoformat()}.xlsx"
+    return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                     as_attachment=True, download_name=name)
+
+
 @app.route("/api/dashboard/flavour-sales")
 @broad_view_required
 def api_flavour_sales():

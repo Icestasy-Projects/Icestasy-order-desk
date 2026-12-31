@@ -206,6 +206,49 @@
 .mis-trend-bar { width: 100%; background: var(--brand, #3b82f6); border-radius: 4px 4px 0 0; min-height: 2px; }
 .mis-trend-lbl { font-size: 10px; color: var(--slate-500, #64748b); margin: 4px 0; }
 .mis-block { margin-top: 18px; }
+/* Sales analysis (MIS) */
+.an-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 12px; }
+.an-chips { display:inline-flex; flex-wrap:wrap; gap:6px; }
+.an-chip { border:1px solid var(--slate-200); background:var(--white); color:var(--slate-700); border-radius:999px; padding:6px 12px; font-size:12.5px; font-weight:700; cursor:pointer; }
+.an-chip:hover { border-color:var(--brand); color:var(--brand); }
+.an-chip.active { background:var(--brand); border-color:var(--brand); color:var(--on-brand); }
+.an-sel, .an-date { border:1px solid var(--slate-200); background:var(--white); color:var(--slate-700); border-radius:10px; padding:6px 10px; font-size:13px; font-family:inherit; }
+.an-sp { flex:1; }
+.an-filters { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 14px; }
+.an-fchip { background:var(--brand-soft); color:var(--brand); border-radius:999px; padding:4px 6px 4px 12px; font-size:12.5px; font-weight:700; display:inline-flex; gap:6px; align-items:center; }
+.an-fchip button { border:0; background:transparent; color:inherit; cursor:pointer; font-size:15px; line-height:1; padding:0 4px; }
+.an-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:10px; margin-bottom:14px; }
+.an-kpi { background:var(--white); border:1px solid var(--slate-200); border-radius:var(--radius-sm); padding:12px 14px; min-width:0; }
+.an-kpi-l { font-size:12px; color:var(--slate-500); font-weight:700; }
+.an-kpi-v { font-family:var(--font-display); font-size:25px; font-weight:700; color:var(--slate-900); margin:2px 0; white-space:nowrap; }
+.an-kpi-d { font-size:12px; font-weight:700; color:var(--slate-500); }
+.an-up { color:var(--green); } .an-down { color:var(--red); }
+.an-kpi svg { display:block; width:100%; height:26px; margin-top:6px; }
+.an-card { background:var(--white); border:1px solid var(--slate-200); border-radius:var(--radius-sm); padding:14px; margin-bottom:14px; }
+.an-card-h { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:8px; }
+.an-card-t { font-weight:800; color:var(--slate-900); font-size:14.5px; }
+.an-sub { font-size:12.5px; color:var(--slate-500); }
+.an-chart svg { width:100%; height:auto; display:block; }
+.an-legend { display:flex; gap:14px; font-size:12px; color:var(--slate-500); margin-top:4px; }
+.an-legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+.an-grid2 { display:grid; grid-template-columns:2fr 1fr; gap:14px; }
+@media (max-width: 900px) { .an-grid2 { grid-template-columns:1fr; } }
+.an-bar-cell { position:relative; min-width:120px; }
+.an-bar-fill { position:absolute; left:0; top:50%; height:70%; transform:translateY(-50%); background:var(--brand-soft); border-radius:4px; z-index:0; }
+.an-bar-txt { position:relative; z-index:1; padding-left:6px; font-weight:700; }
+tr.an-row { cursor:pointer; }
+#anRoot.an-busy .an-kpis, #anRoot.an-busy .an-card { opacity:.55; transition:opacity .15s; }
+tr.an-row:hover td { background:var(--surface-2); }
+.an-warn { background:var(--warn-bg); color:var(--warn-fg); border-radius:var(--radius-sm); padding:10px 14px; font-size:13px; margin-bottom:14px; }
+.an-warn ul { margin:4px 0 0 18px; padding:0; }
+.an-stat { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-bottom:10px; }
+.an-stat div { background:var(--slate-100); border-radius:10px; padding:8px 10px; font-size:12px; color:var(--slate-500); }
+.an-stat b { display:block; font-size:17px; color:var(--slate-900); font-family:var(--font-display); }
+.an-pill { display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--mute-bg); color:var(--mute-fg); }
+.an-wd { display:flex; gap:6px; align-items:flex-end; height:110px; }
+.an-wd div { flex:1; text-align:center; font-size:11px; color:var(--slate-500); display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
+.an-wd i { display:block; background:var(--brand); border-radius:4px 4px 0 0; min-height:2px; opacity:.85; }
+
 .mis-loading {
   text-align: center; padding: 40px; color: var(--slate-500, #64748b); font-size: 14px;
 }
@@ -639,11 +682,14 @@
     <div id="page-mis" class="hidden">
       <section class="page-head"><div><h1 class="page-title">Sales MIS</h1></div></section>
       <div class="page-toolbar"><div class="mis-mode-tabs mis-view-tabs">
-        <button class="mis-mode-btn active" id="misViewUnits" onclick="setMisView('units')">Business units</button>
+        <button class="mis-mode-btn active" id="misViewAnalysis" onclick="setMisView('analysis')">Analysis</button>
+        <button class="mis-mode-btn" id="misViewUnits" onclick="setMisView('units')">Business units</button>
         <button class="mis-mode-btn" id="misViewFlavours" onclick="setMisView('flavours')">Flavours</button>
       </div></div>
 
-      <section class="step page-body" id="misUnitsView">
+      <section class="step page-body" id="misAnalysisView"><div id="anRoot"></div></section>
+
+      <section class="step page-body hidden" id="misUnitsView">
         <div class="mis-toolbar">
           <div>
             <div class="step-label" style="margin-bottom:0" id="muTitle">Sales by business unit</div>
@@ -1001,7 +1047,7 @@ function _applyBUEverywhere() {
   if (cityStockData.length && document.getElementById("cityStockBox")) renderCityStock();
   if (stockRequestsData.length && document.getElementById("stockRequestsBox")) renderStockRequests();
   if (page === "credit-notes") loadCnPage();
-  if (page === "mis") { if (_misView === "units") loadMisUnits(); else loadMIS(); }
+  if (page === "mis") { if (_misView === "analysis") loadAnalysis(); else if (_misView === "units") loadMisUnits(); else loadMIS(); }
   else _misLoaded = false;
 }
 function _orderMatchesBU(o) {
@@ -1099,7 +1145,7 @@ function activatePage(page, pushState) {
   if (page === "flavours" && !flavoursData.length) loadFlavours();
   if (page === "insights" && !flavourSalesLines.length) loadFlavourSales();
   if (page === "dues") loadDues();
-  if (page === "mis") { if (_misView === "units") loadMisUnits(); else if (!_misLoaded) loadMIS(); }
+  if (page === "mis") { if (_misView === "analysis") loadAnalysis(); else if (_misView === "units") loadMisUnits(); else if (!_misLoaded) loadMIS(); }
   if (page === "credit-notes" && cnPage) { loadCnPage(); loadScheme(); }
   const actPage = document.getElementById("page-activity");
   if (actPage) { actPage.classList.toggle("hidden", page !== "activity"); if (page === "activity") { loadActivity(1); loadBackupNote(); } }
@@ -4075,18 +4121,297 @@ async function submitRejectStockRequest(requestId) {
   loadStockRequests();
 }
 
+// ── MIS — Analysis: any period, compared, split any way, drill-down, clients, Excel ─────────────────────
+const _AN_DIMS = [["bu", "Business unit"], ["city", "City"], ["rep", "Salesperson"], ["client", "Client"], ["product", "Product line"],
+                  ["flavour", "Flavour"], ["pack", "Pack"], ["weekday", "Weekday"], ["month", "Month"]];
+const _AN_DRILL = {bu: "client", city: "client", rep: "client", client: "product", product: "flavour", flavour: "client", pack: "client", weekday: "product", month: "bu"};
+const _AN_PRESETS = [["today", "Today"], ["yesterday", "Yesterday"], ["7d", "7 days"], ["30d", "30 days"], ["month", "This month"], ["lastmonth", "Last month"],
+                     ["quarter", "This quarter"], ["fy", "This FY"], ["12m", "12 months"], ["custom", "Custom"]];
+let _an = {preset: "month", start: "", end: "", compare: "prev", group: "bu", grain: "auto", filters: {}, cumulative: false, shell: false, data: null, seq: 0};
+try { const s = JSON.parse(localStorage.getItem("icestasy_an") || "{}"); for (const k of ["preset", "compare", "group", "grain"]) if (s[k]) _an[k] = s[k]; } catch (_) {}
+if (_an.preset === "custom") _an.preset = "month";
+function _anSave() { try { localStorage.setItem("icestasy_an", JSON.stringify({preset: _an.preset, compare: _an.compare, group: _an.group, grain: _an.grain})); } catch (_) {} }
+
+const _anD = s => new Date(s + "T00:00:00Z");
+const _anIso = d => d.toISOString().slice(0, 10);
+const _anAdd = (s, n) => { const d = _anD(s); d.setUTCDate(d.getUTCDate() + n); return _anIso(d); };
+function _anRange(preset) {
+  const t = _muToday(), d = _anD(t), y = d.getUTCFullYear(), m = d.getUTCMonth();
+  const first = (yy, mm) => _anIso(new Date(Date.UTC(yy, mm, 1)));
+  if (preset === "today") return [t, t];
+  if (preset === "yesterday") { const v = _anAdd(t, -1); return [v, v]; }
+  if (preset === "7d") return [_anAdd(t, -6), t];
+  if (preset === "30d") return [_anAdd(t, -29), t];
+  if (preset === "month") return [first(y, m), t];
+  if (preset === "lastmonth") return [first(y, m - 1), _anAdd(first(y, m), -1)];
+  if (preset === "quarter") return [first(y, m - (m % 3)), t];
+  if (preset === "fy") return [first(m >= 3 ? y : y - 1, 3), t];
+  if (preset === "12m") return [_anAdd(first(y - 1, m + 1), 0), t];
+  return [_an.start || first(y, m), _an.end || t];
+}
+const _anMoney = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+function _anCompact(n) {
+  n = Number(n) || 0; const a = Math.abs(n), sg = n < 0 ? "-" : "";
+  if (a >= 1e7) return sg + "₹" + (a / 1e7).toFixed(a >= 1e8 ? 1 : 2) + " Cr";
+  if (a >= 1e5) return sg + "₹" + (a / 1e5).toFixed(a >= 1e6 ? 1 : 2) + " L";
+  if (a >= 1e3) return sg + "₹" + (a / 1e3).toFixed(1) + " K";
+  return sg + "₹" + Math.round(a);
+}
+const _anNum = n => Math.round(Number(n) || 0).toLocaleString("en-IN");
+const _anDay = s => _anD(s).toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
+function _anDelta(k, invert) {
+  if (!k || k.prev == null) return `<span class="an-kpi-d">&nbsp;</span>`;
+  if (k.pct == null) return `<span class="an-kpi-d">${k.cur ? "new" : "–"}</span>`;
+  const up = k.pct > 0, flat = k.pct === 0, good = invert ? !up : up;
+  return `<span class="an-kpi-d ${flat ? "" : good ? "an-up" : "an-down"}">${flat ? "–" : up ? "▲" : "▼"} ${Math.abs(k.pct).toFixed(1)}%</span>`;
+}
+
+function _anQuery(extra) {
+  const q = new URLSearchParams({start: _an.start, end: _an.end, compare: _an.compare, group: _an.group, grain: _an.grain});
+  for (const [dim, vals] of Object.entries(_an.filters)) for (const v of vals) q.append("f_" + dim, v);
+  let s = q.toString() + (extra || "");
+  return s + _buParam("&");
+}
+
+function _anShell() {
+  if (_an.shell) return;
+  const chips = _AN_PRESETS.map(([k, l]) => `<button type="button" class="an-chip" data-preset="${k}">${l}</button>`).join("");
+  document.getElementById("anRoot").innerHTML = `
+    <div class="an-bar"><div class="an-chips" id="anPresets">${chips}</div></div>
+    <div class="an-bar">
+      <span id="anCustom" class="hidden"><input type="date" class="an-date" id="anFrom"> to <input type="date" class="an-date" id="anTo"></span>
+      <label class="an-sub">Compare with <select class="an-sel" id="anCompare"><option value="prev">Previous period</option><option value="yoy">Same period last year</option><option value="none">Nothing</option></select></label>
+      <label class="an-sub">Step <select class="an-sel" id="anGrain"><option value="auto">Auto</option><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
+      <span class="an-sp"></span>
+      <button type="button" class="btn-option btn-sm" id="anExport">Download Excel</button>
+    </div>
+    <div class="an-sub" id="anRangeNote" style="margin:0 0 10px"></div>
+    <div class="an-filters" id="anFilters"></div>
+    <div id="anWarn"></div>
+    <div class="an-kpis" id="anKpis"></div>
+    <div class="an-card"><div class="an-card-h"><div class="an-card-t">Sales over time</div>
+      <label class="an-sub"><input type="checkbox" id="anCum"> Running total</label></div>
+      <div class="an-chart" id="anTrend"></div><div class="an-legend" id="anLegend"></div></div>
+    <div class="an-card"><div class="an-card-h"><div class="an-card-t">Split the sales by</div>
+      <select class="an-sel" id="anGroup">${_AN_DIMS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+      <div class="an-sub" id="anBreakNote" style="margin-bottom:6px">Click a row to look only at that one.</div>
+      <div class="mis-wide"><table class="mis-table" id="anBreak"></table></div></div>
+    <div class="an-grid2">
+      <div class="an-card"><div class="an-card-t">Busiest days of the week</div><div class="an-wd" id="anWeekday" style="margin-top:10px"></div></div>
+      <div class="an-card"><div class="an-card-t">Where the sales come from</div><div id="anConc" style="margin-top:8px"></div></div>
+    </div>
+    <div class="an-card"><div class="an-card-h"><div class="an-card-t">Top clients</div><div class="an-sub" id="anCliNote"></div></div><div class="mis-wide" id="anTop"></div></div>
+    <div class="an-grid2">
+      <div class="an-card"><div class="an-card-t">Gone quiet</div><div class="an-sub">Ordering later than they usually do. Worth a call.</div><div class="mis-wide" id="anLate" style="margin-top:8px"></div></div>
+      <div class="an-card"><div class="an-card-t">New clients</div><div class="an-sub">First order in this period.</div><div class="mis-wide" id="anNew" style="margin-top:8px"></div></div>
+    </div>
+    <div class="an-card"><div class="an-card-t">Probably lost</div><div class="an-sub">Silent for much longer than their usual gap.</div><div class="mis-wide" id="anLost" style="margin-top:8px"></div></div>
+    <div class="mis-note">Sales are before GST, for orders that are approved or later, by the day the order was created. An order's value is spread over its items; anything the items do not explain shows as "No item detail". Credit notes are shown beside sales.</div>`;
+  const root = document.getElementById("anRoot");
+  root.addEventListener("click", ev => {
+    const pr = ev.target.closest("[data-preset]"); if (pr) { _anPreset(pr.dataset.preset); return; }
+    const rm = ev.target.closest("[data-rmf]"); if (rm) { _anRemoveFilter(rm.dataset.rmf, rm.dataset.val); return; }
+    const row = ev.target.closest("tr[data-key]"); if (row) { _anDrill(row.dataset.dim, row.dataset.key); return; }
+    if (ev.target.id === "anExport") window.location = "/api/insights/export?" + _anQuery();
+  });
+  root.addEventListener("change", ev => {
+    const id = ev.target.id;
+    if (id === "anCompare") { _an.compare = ev.target.value; _anSave(); loadAnalysis(); }
+    else if (id === "anGrain") { _an.grain = ev.target.value; _anSave(); loadAnalysis(); }
+    else if (id === "anGroup") { _an.group = ev.target.value; _anSave(); loadAnalysis(); }
+    else if (id === "anFrom" || id === "anTo") {
+      const a = document.getElementById("anFrom").value, b = document.getElementById("anTo").value;
+      if (a && b && a <= b) { _an.preset = "custom"; _an.start = a; _an.end = b; loadAnalysis(); }
+    } else if (id === "anCum") { _an.cumulative = ev.target.checked; if (_an.data) _anRenderTrend(_an.data); }
+    else if (id === "anFDim") _anFillFacet();
+    else if (id === "anFVal" && ev.target.value) _anAddFilter(document.getElementById("anFDim").value, ev.target.value);
+  });
+  _an.shell = true;
+}
+
+function _anPreset(p) {
+  _an.preset = p;
+  if (p !== "custom") { const [a, b] = _anRange(p); _an.start = a; _an.end = b; }
+  else { if (!_an.start) { const [a, b] = _anRange("month"); _an.start = a; _an.end = b; } }
+  _anSave(); loadAnalysis();
+}
+function _anAddFilter(dim, val) {
+  const cur = _an.filters[dim] || [];
+  if (!cur.includes(val)) _an.filters[dim] = [...cur, val];
+  if (_an.group === dim) _an.group = _AN_DRILL[dim] || "bu";
+  loadAnalysis(); loadAnalysisClients();
+}
+function _anRemoveFilter(dim, val) {
+  _an.filters[dim] = (_an.filters[dim] || []).filter(v => v !== val);
+  if (!_an.filters[dim].length) delete _an.filters[dim];
+  loadAnalysis();
+}
+function _anDrill(dim, key) { _anAddFilter(dim, key); }
+function _anFillFacet() {
+  const dim = document.getElementById("anFDim").value, sel = document.getElementById("anFVal");
+  const vals = ((_an.data && _an.data.facets) || {})[dim] || [];
+  sel.innerHTML = `<option value="">Choose…</option>` + vals.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+}
+
+async function loadAnalysis() {
+  _anShell();
+  if (!_an.start) { const [a, b] = _anRange(_an.preset); _an.start = a; _an.end = b; }
+  const seq = ++_an.seq;
+  // controls
+  document.querySelectorAll("#anPresets .an-chip").forEach(b => b.classList.toggle("active", b.dataset.preset === _an.preset));
+  document.getElementById("anCustom").classList.toggle("hidden", _an.preset !== "custom");
+  document.getElementById("anFrom").value = _an.start; document.getElementById("anTo").value = _an.end;
+  document.getElementById("anCompare").value = _an.compare;
+  document.getElementById("anGrain").value = _an.grain;
+  document.getElementById("anGroup").value = _an.group;
+  document.getElementById("anCum").checked = _an.cumulative;
+  document.getElementById("anRangeNote").textContent = "Loading…";
+  document.getElementById("anRoot").classList.add("an-busy");
+  let d;
+  try { d = await fetch("/api/insights?" + _anQuery()).then(r => r.json()); }
+  catch (e) { d = {ok: false, error: "Could not load the analysis. Check your connection."}; }
+  if (seq !== _an.seq) return;
+  document.getElementById("anRoot").classList.remove("an-busy");
+  if (!d.ok) { document.getElementById("anRangeNote").innerHTML = `<span class="opt-error">${escapeHtml(d.error || "Could not load the analysis")}</span>`; return; }
+  _an.data = d;
+  document.getElementById("anRangeNote").textContent =
+    `${_anDay(d.period.start)} to ${_anDay(d.period.end)} (${d.period.days} day${d.period.days === 1 ? "" : "s"})` +
+    (d.compare ? ` · compared with ${_anDay(d.compare.start)} to ${_anDay(d.compare.end)}` : "") + ` · ${d.scope}`;
+  _anRenderFilters(d); _anRenderWarn(d); _anRenderKpis(d); _anRenderTrend(d); _anRenderBreak(d); _anRenderWeekday(d);
+  if (!_an.clientsLoaded) loadAnalysisClients();
+}
+
+function _anRenderFilters(d) {
+  const chips = Object.entries(_an.filters).flatMap(([dim, vals]) => vals.map(v =>
+    `<span class="an-fchip">${escapeHtml((d.dimensions || {})[dim] || dim)}: ${escapeHtml(v)}<button type="button" data-rmf="${escapeHtml(dim)}" data-val="${escapeHtml(v)}" title="Remove">×</button></span>`)).join("");
+  const dims = _AN_DIMS.filter(([k]) => k !== "client" && k !== "month");
+  document.getElementById("anFilters").innerHTML = chips +
+    `<span class="an-sub" style="margin-left:4px">Narrow to</span>
+     <select class="an-sel" id="anFDim">${dims.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+     <select class="an-sel" id="anFVal"><option value="">Choose…</option></select>`;
+  _anFillFacet();
+}
+function _anRenderWarn(d) {
+  const q = d.quality || {}, notes = [];
+  if (q.guessed_business_unit_pct >= 20) notes.push(`${q.guessed_business_unit_pct}% of these sales are from clients whose business unit was only guessed from their city. Confirm them on the Clients page before trusting the unit split.`);
+  if (q.no_business_unit_pct >= 3) notes.push(`${q.no_business_unit_pct}% of these sales are from clients with no business unit (shown as "Not assigned").`);
+  if (q.no_item_detail_pct >= 10) notes.push(`${q.no_item_detail_pct}% of the sales have no item detail, so product splits understate them.`);
+  if (q.no_salesperson_pct >= 10) notes.push(`${q.no_salesperson_pct}% of the sales have no salesperson.`);
+  document.getElementById("anWarn").innerHTML = notes.length ? `<div class="an-warn"><b>Read these numbers with care</b><ul>${notes.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul></div>` : "";
+}
+function _anSpark(points, key) {
+  const v = points.map(p => p[key] || 0), mx = Math.max(1, ...v), w = 120, h = 26;
+  if (v.length < 2) return "";
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * w).toFixed(1)},${(h - 2 - x / mx * (h - 4)).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline fill="none" stroke="var(--brand)" stroke-width="1.6" points="${pts}"/></svg>`;
+}
+function _anRenderKpis(d) {
+  const k = d.kpis, pts = d.trend.points;
+  const card = (label, kp, text, spark, invert) => `<div class="an-kpi"><div class="an-kpi-l">${label}</div><div class="an-kpi-v">${text}</div>${_anDelta(kp, invert)}${spark || ""}</div>`;
+  const cn = k.credit_notes, net = k.net;
+  document.getElementById("anKpis").innerHTML =
+    card("Sales", k.sales, _anCompact(k.sales.cur), _anSpark(pts, "sales")) +
+    card("Orders", k.orders, _anNum(k.orders.cur), _anSpark(pts, "orders")) +
+    card("Clients ordered", k.clients, _anNum(k.clients.cur)) +
+    card("Average order", k.aov, _anCompact(k.aov.cur)) +
+    card("Litres", k.litres, _anNum(k.litres.cur)) +
+    (cn ? card("Credit notes", cn, _anCompact(cn.cur), "", true) : "") +
+    (net ? card("Net of credit notes", net, _anCompact(net.cur)) : "");
+}
+
+function _anRenderTrend(d) {
+  const pts = d.trend.points, hasPrev = !!d.compare && pts.some(p => p.prev != null);
+  let cur = pts.map(p => p.sales), prev = pts.map(p => p.prev || 0);
+  if (_an.cumulative) { let a = 0, b = 0; cur = cur.map(v => a += v); prev = prev.map(v => b += v); }
+  const W = 820, H = 250, L = 56, R = 10, T = 12, B = 30, n = pts.length;
+  const mx = Math.max(1, ...cur, ...(hasPrev ? prev : [0])) * 1.08;
+  const x = i => L + (i + .5) * (W - L - R) / n, y = v => T + (H - T - B) * (1 - v / mx), bw = Math.max(2, (W - L - R) / n * .62);
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const v = mx * i / 4, yy = y(v); g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--slate-200)"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end" font-size="11" fill="var(--slate-500)">${_anCompact(v).replace("₹", "")}</text>`; }
+  const every = Math.ceil(n / 10);
+  const xl = pts.map((p, i) => i % every === 0 ? `<text x="${x(i)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--slate-500)">${escapeHtml(p.label)}</text>` : "").join("");
+  let body;
+  if (_an.cumulative) {
+    const line = (arr, col, dash) => `<polyline fill="none" stroke="${col}" stroke-width="2.4" ${dash ? 'stroke-dasharray="5 4"' : ""} points="${arr.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")}"/>`;
+    body = (hasPrev ? line(prev, "var(--slate-500)", true) : "") + line(cur, "var(--brand)");
+  } else {
+    body = cur.map((v, i) => `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, H - B - y(v)).toFixed(1)}" rx="3" fill="var(--brand)" opacity=".88"/>`).join("") +
+      (hasPrev ? `<polyline fill="none" stroke="var(--ripple)" stroke-width="2.2" points="${prev.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")}"/>` +
+        prev.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.6" fill="var(--ripple)"/>`).join("") : "");
+  }
+  const hit = pts.map((p, i) => `<rect x="${(x(i) - (W - L - R) / n / 2).toFixed(1)}" y="${T}" width="${((W - L - R) / n).toFixed(1)}" height="${H - T - B}" fill="transparent"><title>${escapeHtml(p.label)}: ${_anMoney(p.sales)}, ${p.orders} order${p.orders === 1 ? "" : "s"}${hasPrev ? " (compared: " + _anMoney(p.prev || 0) + ")" : ""}</title></rect>`).join("");
+  document.getElementById("anTrend").innerHTML = pts.length ? `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Sales over time">${g}${body}${xl}${hit}</svg>` : `<div class="mis-empty">No sales in this period.</div>`;
+  document.getElementById("anLegend").innerHTML = `<span><i style="background:var(--brand)"></i>This period</span>` + (hasPrev ? `<span><i style="background:${_an.cumulative ? "var(--slate-500)" : "var(--ripple)"}"></i>${escapeHtml(d.compare.label)}</span>` : "");
+}
+
+function _anRenderBreak(d) {
+  const b = d.breakdown, cmp = !!d.compare, max = Math.max(1, ...b.rows.map(r => r.sales));
+  const head = [b.group_label, "Sales", "Share", "Orders", "Clients", "Average order"].concat(cmp ? ["Compared", "Change"] : []);
+  const rows = b.rows.map(r => {
+    const dl = cmp ? (r.pct == null ? (r.sales ? "new" : "–") : `<span class="${r.pct > 0 ? "an-up" : r.pct < 0 ? "an-down" : ""}">${r.pct > 0 ? "▲" : r.pct < 0 ? "▼" : ""} ${Math.abs(r.pct).toFixed(1)}%</span>`) : "";
+    return `<tr class="an-row" data-dim="${escapeHtml(b.group)}" data-key="${escapeHtml(r.key)}" title="Look only at this">
+      <td>${escapeHtml(r.label)}</td>
+      <td class="mis-num an-bar-cell"><span class="an-bar-fill" style="width:${(r.sales / max * 100).toFixed(1)}%"></span><span class="an-bar-txt">${_anMoney(r.sales)}</span></td>
+      <td class="mis-num">${r.share.toFixed(1)}%</td><td class="mis-num">${_anNum(r.orders)}</td><td class="mis-num">${_anNum(r.clients)}</td><td class="mis-num">${_anMoney(r.aov)}</td>
+      ${cmp ? `<td class="mis-num">${_anMoney(r.prev_sales)}</td><td class="mis-num">${dl}</td>` : ""}</tr>`;
+  }).join("");
+  const t = d.kpis;
+  const foot = `<tr class="mis-total-row"><td>Total</td><td class="mis-num">${_anMoney(t.sales.cur)}</td><td class="mis-num">100%</td><td class="mis-num">${_anNum(t.orders.cur)}</td><td class="mis-num">${_anNum(t.clients.cur)}</td><td class="mis-num">${_anMoney(t.aov.cur)}</td>${cmp ? `<td class="mis-num">${_anMoney(t.sales.prev)}</td><td class="mis-num">${t.sales.pct == null ? "" : (t.sales.pct > 0 ? "▲ " : t.sales.pct < 0 ? "▼ " : "") + Math.abs(t.sales.pct).toFixed(1) + "%"}</td>` : ""}</tr>`;
+  document.getElementById("anBreak").innerHTML = b.rows.length
+    ? `<thead><tr>${head.map((h, i) => `<th class="${i ? "mis-num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot>`
+    : `<tbody><tr><td>No sales in this period.</td></tr></tbody>`;
+  document.getElementById("anBreakNote").textContent = b.hidden_rows ? `Showing the biggest ${b.rows.length}; ${b.hidden_rows} smaller rows are in the Excel download.` : "Click a row to look only at that one.";
+}
+function _anRenderWeekday(d) {
+  const rows = d.weekday || [], mx = Math.max(1, ...rows.map(r => r.sales));
+  document.getElementById("anWeekday").innerHTML = rows.map(r => `<div title="${escapeHtml(r.label)}: ${_anMoney(r.sales)}, ${r.orders} orders"><i style="height:${Math.round(r.sales / mx * 80)}px"></i>${escapeHtml(r.label.slice(0, 3))}</div>`).join("");
+}
+
+async function loadAnalysisClients() {
+  _an.clientsLoaded = true;
+  const seq = _an.cseq = (_an.cseq || 0) + 1;
+  let c;
+  try { c = await fetch("/api/insights/clients?" + _anQuery()).then(r => r.json()); }
+  catch (e) { c = {ok: false, error: "Could not load the client analysis."}; }
+  if (seq !== _an.cseq) return;
+  const el = id => document.getElementById(id);
+  if (!c.ok) { for (const id of ["anTop", "anLate", "anNew", "anLost"]) el(id).innerHTML = `<span class="opt-error">${escapeHtml(c.error || "Could not load.")}</span>`; return; }
+  _an.clients = c;
+  const cmp = _an.compare !== "none";
+  const table = (cols, rows) => rows.length ? `<table class="mis-table"><thead><tr>${cols.map((h, i) => `<th class="${i > 1 ? "mis-num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>` : "";
+  el("anCliNote").textContent = "Clients are not narrowed by the filters above, only by the location.";
+  el("anTop").innerHTML = table(["Client", "Unit", "Sales", "Share", "Orders"].concat(cmp ? ["Compared"] : []), c.top.map(t =>
+    `<tr><td>${escapeHtml(t.client)}</td><td>${escapeHtml(t.bu)}</td><td class="mis-num">${_anMoney(t.sales)}</td><td class="mis-num">${t.share.toFixed(1)}%</td><td class="mis-num">${t.orders}</td>${cmp ? `<td class="mis-num">${t.prev_sales == null ? "" : _anMoney(t.prev_sales)}</td>` : ""}</tr>`)) || `<div class="mis-empty">No orders in this period.</div>`;
+  const k = c.concentration;
+  el("anConc").innerHTML = k.clients ? `<div class="an-stat"><div><b>${k.top1}%</b>biggest client</div><div><b>${k.top5}%</b>top 5</div><div><b>${k.top10}%</b>top 10</div><div><b>${k.clients_for_80pct} of ${k.clients}</b>clients make 80%</div></div>
+    <div class="an-sub">${k.top5 >= 60 ? "Sales depend heavily on a few clients. Losing one would hurt." : "Sales are spread across many clients."}</div>` : `<div class="an-sub">No orders in this period.</div>`;
+  const rhythm = (rows, count) => rows.length ? table(["Client", "Unit", "Last order", "Days quiet", "Usual gap", "Was worth a month"], rows.map(r =>
+    `<tr><td>${escapeHtml(r.client)}</td><td>${escapeHtml(r.bu)}</td><td class="mis-num">${_anDay(r.last_order)}</td><td class="mis-num">${r.days_since}</td><td class="mis-num">${r.usual_gap}</td><td class="mis-num">${_anMoney(r.monthly_value)}</td></tr>`)) +
+    (count > rows.length ? `<div class="an-sub">${count - rows.length} more in the Excel download.</div>` : "") : "";
+  const hist = c.history || {};
+  el("anLate").innerHTML = !hist.enough_for_rhythm ? `<div class="an-sub">This needs about three months of order history to judge how often each client orders. History starts ${hist.first_order ? _anDay(hist.first_order) : "later"}.</div>`
+    : (rhythm(c.late, c.late_count) || `<div class="an-sub">Nobody is late right now.</div>`);
+  el("anLost").innerHTML = !hist.enough_for_rhythm ? `<div class="an-sub">Needs about three months of history.</div>`
+    : (rhythm(c.lost, c.lost_count) || `<div class="an-sub">No one looks lost.</div>`) + (c.value_at_risk ? `<div class="an-sub" style="margin-top:6px">Together, quiet and lost clients were worth about <b>${_anMoney(c.value_at_risk)}</b> a month.</div>` : "");
+  el("anNew").innerHTML = !hist.enough_for_new ? `<div class="an-sub">This needs at least a month of earlier orders to tell a new client from a returning one.</div>`
+    : (c.new.length ? table(["Client", "Unit", "First order", "Orders", "Sales"], c.new.map(r =>
+      `<tr><td>${escapeHtml(r.client)}</td><td>${escapeHtml(r.bu)}</td><td class="mis-num">${_anDay(r.first_order)}</td><td class="mis-num">${r.orders}</td><td class="mis-num">${_anMoney(r.sales)}</td></tr>`)) : `<div class="an-sub">No new clients in this period.</div>`);
+}
+
 // ── MIS — Sales by business unit ─────────────────────────────────────────────
-let _misView = "units";
+let _misView = "analysis";
 const _misMoney = n => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const _misDash = n => (Number(n) ? _misMoney(n) : "–");
 
 function setMisView(v) {
   _misView = v;
+  document.getElementById("misViewAnalysis").classList.toggle("active", v === "analysis");
   document.getElementById("misViewUnits").classList.toggle("active", v === "units");
   document.getElementById("misViewFlavours").classList.toggle("active", v === "flavours");
+  document.getElementById("misAnalysisView").classList.toggle("hidden", v !== "analysis");
   document.getElementById("misUnitsView").classList.toggle("hidden", v !== "units");
   document.getElementById("misFlavoursView").classList.toggle("hidden", v !== "flavours");
-  if (v === "units") loadMisUnits(); else if (!_misLoaded) loadMIS();
+  if (v === "analysis") loadAnalysis(); else if (v === "units") loadMisUnits(); else if (!_misLoaded) loadMIS();
 }
 
 function _muToday() {
