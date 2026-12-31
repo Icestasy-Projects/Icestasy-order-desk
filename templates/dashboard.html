@@ -231,8 +231,12 @@
 .an-chart svg { width:100%; height:auto; display:block; }
 .an-legend { display:flex; gap:14px; font-size:12px; color:var(--slate-500); margin-top:4px; }
 .an-legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
-.an-grid2 { display:grid; grid-template-columns:2fr 1fr; gap:14px; }
-@media (max-width: 900px) { .an-grid2 { grid-template-columns:1fr; } }
+.an-grid2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
+.an-grid2 > * { min-width:0; }
+.an-card .mis-wide { overflow-x:auto; }
+.an-card .mis-wide .mis-table th:first-child, .an-card .mis-wide .mis-table td:first-child { max-width:none; min-width:150px; position:static; }
+.an-card .mis-wide .mis-table td:first-child { white-space:normal; }
+@media (max-width: 1100px) { .an-grid2 { grid-template-columns:minmax(0,1fr); } }
 .an-bar-cell { position:relative; min-width:120px; }
 .an-bar-fill { position:absolute; left:0; top:50%; height:70%; transform:translateY(-50%); background:var(--brand-soft); border-radius:4px; z-index:0; }
 .an-bar-txt { position:relative; z-index:1; padding-left:6px; font-weight:700; }
@@ -4202,10 +4206,8 @@ function _anShell() {
       <div class="an-card"><div class="an-card-t">Where the sales come from</div><div id="anConc" style="margin-top:8px"></div></div>
     </div>
     <div class="an-card"><div class="an-card-h"><div class="an-card-t">Top clients</div><div class="an-sub" id="anCliNote"></div></div><div class="mis-wide" id="anTop"></div></div>
-    <div class="an-grid2">
       <div class="an-card"><div class="an-card-t">Gone quiet</div><div class="an-sub">Ordering later than they usually do. Worth a call.</div><div class="mis-wide" id="anLate" style="margin-top:8px"></div></div>
       <div class="an-card"><div class="an-card-t">New clients</div><div class="an-sub">First order in this period, and none in the 13 months before.</div><div class="mis-wide" id="anNew" style="margin-top:8px"></div></div>
-    </div>
     <div class="an-card"><div class="an-card-t">Probably lost</div><div class="an-sub">Silent for much longer than their usual gap. Clients silent for more than six months are left out.</div><div class="mis-wide" id="anLost" style="margin-top:8px"></div></div>
     <div class="mis-note">Sales are before GST, for orders that are approved or later, by the day the order was created. An order's value is spread over its items; anything the items do not explain shows as "No item detail". Credit notes are shown beside sales.</div>
     ${IS_STRICT_ADMIN ? `<div class="an-card" id="anHist"><div class="an-card-t">Past sales</div>
