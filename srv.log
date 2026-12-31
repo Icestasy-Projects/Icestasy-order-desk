@@ -1,0 +1,171 @@
+[sku_data] live load failed: 403 Forbidden (agent proxy: no rule or network setting allows this host)
+ * Serving Flask app 'app'
+ * Debug mode: off
+[31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on http://127.0.0.1:5055
+[33mPress CTRL+C to quit[0m
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /mis HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /static/style.css?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /static/logo1_trimmed.png HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /static/ui.js?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /static/ui.css?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /static/searchable-select.js?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /api/admin/sales-history/status HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /api/insights?start=2026-12-01&end=2026-12-31&compare=prev&group=bu&grain=auto HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /api/team HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /api/insights/clients?start=2026-12-01&end=2026-12-31&compare=prev&group=bu&grain=auto HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:43] "GET /api/dashboard/orders HTTP/1.1" 200 -
+[2026-12-31 11:31:43,988] ERROR in app: client request list failed
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpcore/_sync/connection_pool.py", line 256, in handle_request
+    raise exc from None
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpcore/_sync/connection_pool.py", line 236, in handle_request
+    response = connection.handle_request(
+        pool_request.request
+    )
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpcore/_sync/http_proxy.py", line 297, in handle_request
+    raise ProxyError(msg)
+httpcore.ProxyError: 403 Forbidden (agent proxy: no rule or network setting allows this host)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/icestasy-order-desk/app.py", line 699, in api_list_client_requests
+    return jsonify({"ok": True, **client_requests.list_requests(
+                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        session["user_id"], session.get("role") in CLIENT_REQUEST_VIEW_ALL_ROLES, request.args.get("status"))})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/icestasy-order-desk/client_requests.py", line 85, in list_requests
+    rows = _with_names(q.execute().data or [])
+                       ~~~~~~~~~^^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/postgrest/_sync/request_builder.py", line 103, in execute
+    r = send_with_retry(self.request)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/postgrest/_sync/request_builder.py", line 59, in send_with_retry
+    resp = req.send(headers)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/postgrest/base_request_builder.py", line 101, in send
+    return self.session.request(
+           ~~~~~~~~~~~~~~~~~~~~^
+        self.http_method,
+        ^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+        auth=auth,
+        ^^^^^^^^^^
+    )
+    ^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 825, in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 914, in send
+    response = self._send_handling_auth(
+        request,
+    ...<2 lines>...
+        history=[],
+    )
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 942, in _send_handling_auth
+    response = self._send_handling_redirects(
+        request,
+        follow_redirects=follow_redirects,
+        history=history,
+    )
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 979, in _send_handling_redirects
+    response = self._send_single_request(request)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 1014, in _send_single_request
+    response = transport.handle_request(request)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 249, in handle_request
+    with map_httpcore_exceptions():
+         ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 162, in __exit__
+    self.gen.throw(value)
+    ~~~~~~~~~~~~~~^^^^^^^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ProxyError: 403 Forbidden (agent proxy: no rule or network setting allows this host)
+127.0.0.1 - - [31/Dec/2026 11:31:43] "[35m[1mGET /api/client-requests?status=pending HTTP/1.1[0m" 500 -
+127.0.0.1 - - [31/Dec/2026 11:31:44] "GET /api/admin/sales-history/status HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:44] "GET /api/insights?start=2026-12-01&end=2026-12-31&compare=prev&group=bu&grain=auto HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:44] "GET /api/insights/clients?start=2026-12-01&end=2026-12-31&compare=prev&group=bu&grain=auto HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /mis HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /static/ui.js?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /static/ui.css?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /static/logo1_trimmed.png HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /static/style.css?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /static/searchable-select.js?v=13c8d275d3 HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /api/admin/sales-history/status HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /api/insights?start=2026-12-01&end=2026-12-31&compare=prev&group=bu&grain=auto HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /api/dashboard/orders HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /api/team HTTP/1.1" 200 -
+[2026-12-31 11:31:46,382] ERROR in app: client request list failed
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpcore/_sync/connection_pool.py", line 256, in handle_request
+    raise exc from None
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpcore/_sync/connection_pool.py", line 236, in handle_request
+    response = connection.handle_request(
+        pool_request.request
+    )
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpcore/_sync/http_proxy.py", line 297, in handle_request
+    raise ProxyError(msg)
+httpcore.ProxyError: 403 Forbidden (agent proxy: no rule or network setting allows this host)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/icestasy-order-desk/app.py", line 699, in api_list_client_requests
+    return jsonify({"ok": True, **client_requests.list_requests(
+                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        session["user_id"], session.get("role") in CLIENT_REQUEST_VIEW_ALL_ROLES, request.args.get("status"))})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/icestasy-order-desk/client_requests.py", line 85, in list_requests
+    rows = _with_names(q.execute().data or [])
+                       ~~~~~~~~~^^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/postgrest/_sync/request_builder.py", line 103, in execute
+    r = send_with_retry(self.request)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/postgrest/_sync/request_builder.py", line 59, in send_with_retry
+    resp = req.send(headers)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/postgrest/base_request_builder.py", line 101, in send
+    return self.session.request(
+           ~~~~~~~~~~~~~~~~~~~~^
+        self.http_method,
+        ^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+        auth=auth,
+        ^^^^^^^^^^
+    )
+    ^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 825, in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 914, in send
+    response = self._send_handling_auth(
+        request,
+    ...<2 lines>...
+        history=[],
+    )
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 942, in _send_handling_auth
+    response = self._send_handling_redirects(
+        request,
+        follow_redirects=follow_redirects,
+        history=history,
+    )
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 979, in _send_handling_redirects
+    response = self._send_single_request(request)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_client.py", line 1014, in _send_single_request
+    response = transport.handle_request(request)
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 249, in handle_request
+    with map_httpcore_exceptions():
+         ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/contextlib.py", line 162, in __exit__
+    self.gen.throw(value)
+    ~~~~~~~~~~~~~~^^^^^^^
+  File "/tmp/claude-0/s/225808500860/scratchpad/venv/lib/python3.13/site-packages/httpx/_transports/default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ProxyError: 403 Forbidden (agent proxy: no rule or network setting allows this host)
+127.0.0.1 - - [31/Dec/2026 11:31:46] "[35m[1mGET /api/client-requests?status=pending HTTP/1.1[0m" 500 -
+127.0.0.1 - - [31/Dec/2026 11:31:46] "GET /api/insights/clients?start=2026-12-01&end=2026-12-31&compare=prev&group=bu&grain=auto HTTP/1.1" 200 -

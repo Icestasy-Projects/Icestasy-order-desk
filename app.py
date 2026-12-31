@@ -1252,6 +1252,53 @@ def api_sales_history_chunk():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@app.route("/api/admin/tally-report", methods=["POST"])
+@strict_admin_required
+def api_tally_report():
+    """Clean a raw Tally report. Sales Register / Credit Note Register: check first, then (commit=1) load as past sales,
+    replacing the same invoice numbers in the report's own dates. Pending Bills: only checked against the clients."""
+    import order_engine
+    import sales_history
+    import tally_reports as tr
+    try:
+        f = request.files.get("file")
+        if f is None:
+            return jsonify({"ok": False, "error": "Choose the Tally file first"}), 400
+        report = tr.read_report(f.read(tr.MAX_BYTES + 1), f.filename or "")
+        sb = order_engine._sb()
+        clients = order_engine._fetch_all_pages(lambda a, b: (
+            sb.schema("sales").from_("clients").select("id, business_name, business_unit").order("id").range(a, b)))
+        if report["kind"] == "pending":
+            res = tr.opening_rows(report, clients)
+            return jsonify({"ok": True, "kind": "pending", "period": [report["start"].isoformat(), report["end"].isoformat()],
+                            "parties": len(report["parties"]), "matched": len(res["rows"]), "total": res["total"],
+                            "unmatched": res["unmatched"], "as_on_suggested": res["as_on_suggested"], "committed": False})
+        names = sorted({v["party"] for v in report["vouchers"] if v["party"]})
+        hist = []
+        for k in range(0, len(names), 40):
+            hist += order_engine._fetch_all_pages(lambda a, b, part=names[k:k + 40]: (
+                sb.schema("sales").from_("history_invoices").select("billing_party, client_name, rep, invoice_date")
+                .in_("billing_party", part).eq("is_credit", False).order("invoice_date", desc=True).range(a, b)))
+        flavours = [f["name"] for f in order_engine._fetch_all_pages(lambda a, b: (
+            sb.schema("sales").from_("flavours").select("name").order("id").range(a, b)))]
+        res = tr.sales_history_rows(report, clients, tr.outlet_lookup(hist), sales_history.next_id(), flavours)
+        out = {"ok": True, "committed": False, "unmatched": res["unmatched"], "several": res["several"],
+               "odd_items": res["odd_items"], "problems": res["problems"], "summary": res["summary"]}
+        if request.form.get("commit") == "1":
+            tie = res["summary"]["tie_out"]
+            if tie is not None and not tie["matches"]:
+                return jsonify({"ok": False, "error": "The cleaned total does not match the report's own Grand Total. Nothing was loaded.", **out}), 409
+            out["load"] = sales_history.replace_period(res["rows"], res["summary"]["start"], res["summary"]["end"])
+            out["committed"] = True
+        return jsonify(out)
+    except tr.ReportError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except sales_history.HistoryError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route("/api/admin/sales-history/done", methods=["POST"])
 @strict_admin_required
 def api_sales_history_done():
