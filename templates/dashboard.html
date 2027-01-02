@@ -4350,15 +4350,15 @@ async function anTallyReport() {
     };
     if (bad.length) { out.innerHTML = checks.map(card).join(""); msg.innerHTML = `<span class="opt-error">Stopped: ${bad.length} file${bad.length > 1 ? "s" : ""} could not be used, so nothing was loaded. Fix or remove ${bad.length > 1 ? "them" : "it"} and run again.</span>`; return; }
     const regs = checks;
-    let loaded = 0, replaced = 0, pendingFiles = 0;
+    let loaded = 0, replaced = 0, pendingFiles = 0, skipped = [];
     for (let i = 0; i < regs.length; i++) {
       msg.textContent = `Updating the MIS… ${i + 1} of ${regs.length}`;
       const r = await post(regs[i].f, true);
       if (!r.ok || !r.committed) { regs[i].d = r; out.innerHTML = checks.map(card).join(""); msg.innerHTML = `<span class="opt-error">Stopped at ${escapeHtml(regs[i].f.name)}: ${escapeHtml(r.error || "not loaded")}. Files before it are loaded; running again is safe.</span>`; return; }
-      if (r.kind === "pending") pendingFiles++; else { loaded += r.load.invoices; replaced += r.load.replaced; }
+      if (r.kind === "pending") { if (r.load && r.load.skipped) skipped.push(`${r.company}: ${r.load.skipped}`); else pendingFiles++; } else { loaded += r.load.invoices; replaced += r.load.replaced; }
     }
     out.innerHTML = checks.map(card).join("");
-    msg.textContent = regs.length ? `Done. ${_anNum(loaded)} vouchers loaded${replaced ? ` (${_anNum(replaced)} already there were replaced)` : ""}${pendingFiles ? `, ${pendingFiles} Pending Bills file${pendingFiles > 1 ? "s" : ""} saved` : ""}. The analysis now includes them.` : "Choose files first.";
+    msg.textContent = regs.length ? `Done. ${_anNum(loaded)} vouchers loaded${replaced ? ` (${_anNum(replaced)} already there were replaced)` : ""}${pendingFiles ? `, ${pendingFiles} Pending Bills file${pendingFiles > 1 ? "s" : ""} saved` : ""}${skipped.length ? `. Not saved (${skipped.join("; ")})` : ""}. The analysis now includes them.` : "Choose files first.";
     if (regs.length) { UI.toast("Tally reports loaded", {type: "success"}); _an.clientsLoaded = false; anHistoryStatus(); loadAnalysis(); }
   } finally { btn.disabled = false; }
 }
