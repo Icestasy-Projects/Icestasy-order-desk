@@ -36,7 +36,7 @@ BACKUP_TABLES = {
     "skus": ("id",), "sku_prices": ("id",), "flavours": ("id",), "pack_formats": ("id",),
     "discount_rules": ("id",), "scheme_rules": ("id",), "company_settings": ("key",),
     # typed and saved figures behind the MIS report (the daily outstandings grow with every Pending Bills upload)
-    "mis_outstanding_daily": ("day",), "mis_pkg_misc": ("month",), "mis_inputs": ("key",), "mis_client_lists": ("id",),
+    "mis_outstanding_daily": ("day",), "mis_pkg_misc": ("month",), "mis_inputs": ("key",), "mis_client_lists": ("id",), "mis_party_units": ("party_key",),
 }
 
 # Smaller downloads, used when everything in one file would be too big for one response.
@@ -48,7 +48,7 @@ PARTS = {
               "tally_export_batches", "tally_export_files", "tally_export_orders", "tally_receipt_review"],
     "setup": ["clients", "addresses", "client_requests", "users", "skus", "sku_prices", "flavours", "pack_formats",
               "discount_rules", "scheme_rules", "company_settings", "mis_outstanding_daily", "mis_pkg_misc", "mis_inputs",
-              "mis_client_lists"],
+              "mis_client_lists", "mis_party_units"],
 }
 
 # Tables in `sales` that are deliberately not in the backup: one-off safety copies made during old clean-ups,

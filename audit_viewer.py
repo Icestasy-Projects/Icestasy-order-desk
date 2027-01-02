@@ -33,6 +33,7 @@ _ROUTES = [
     (None, r"^/api/client-requests$", "Asked for a new client to be added"),
     (None, r"^/api/client-requests/(\d+)/approve$", "Approved client request #{0}"),
     (None, r"^/api/client-requests/(\d+)/reject$", "Rejected client request #{0}"),
+    (None, r"^/api/admin/mis-data/party-unit$", "Placed a Tally ledger in a business unit for the MIS report"),
     (None, r"^/api/admin/mis-data/import$", "Loaded MIS report data from the old workbooks"),
     (None, r"^/api/admin/tally-report$", "Checked or loaded a Tally report"),
     (None, r"^/api/admin/sales-history/done$", "Imported past sales from the old workbook"),

@@ -1230,16 +1230,44 @@ def api_insights_export():
 
 @app.route("/api/mis-report")
 def api_mis_report():
-    """The MIS as the old Excel report looked (two pages, charts): admin and Sales Admin only."""
+    """The MIS as the old Excel report looked (two pages, charts): admin and Sales Admin only. `month=YYYY-MM` picks the month."""
     if session.get("role") not in ("admin", "manager"):
         return jsonify({"ok": False, "error": "forbidden"}), 403
     try:
         import mis_report
-        buf, as_of = mis_report.generate()
+        m = request.args.get("month")
+        month = date.fromisoformat(m + "-01") if m else None
+        buf, as_of = mis_report.generate(month)
+    except ValueError:
+        return jsonify({"ok": False, "error": "Choose a month"}), 400
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
     return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                      as_attachment=True, download_name=f"MIS-report-{as_of.isoformat()}.xlsx")
+
+
+@app.route("/api/admin/mis-data/unmatched")
+@strict_admin_required
+def api_mis_data_unmatched():
+    try:
+        import mis_data
+        return jsonify({"ok": True, **mis_data.unmatched_parties()})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/admin/mis-data/party-unit", methods=["POST"])
+@strict_admin_required
+def api_mis_data_party_unit():
+    """Place a Tally ledger that is not an Order Desk client in a business unit (or 'Inter-company') for the MIS report."""
+    import mis_data
+    b = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"ok": True, **mis_data.set_party_unit(b.get("party"), b.get("business_unit"))})
+    except mis_data.MisDataError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route("/api/admin/sales-history/status")

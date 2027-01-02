@@ -7,6 +7,8 @@ reports card. See migrations/add_mis_report_data.sql.
 """
 from datetime import date
 
+from insights import client_key
+
 import order_engine as oe
 
 INPUT_KEYS = ("pune_distributor_market_b2b", "pune_distributor_market_b2c", "bengaluru_distributor_market_b2b", "bengaluru_distributor_market_b2c", "bengaluru_distributor_bad_debts")
@@ -117,3 +119,51 @@ def save_pending(company: str, bills: list, as_on: date) -> dict:
     for i in range(0, len(rows), 500):
         sb.schema("sales").from_("pending_bills").insert(rows[i:i + 500]).execute()
     return {"bills": len(rows), "company": company}
+
+
+# ── ledgers that are not clients ─────────────────────────────────────────────────────────────────────────
+
+INTER_COMPANY = "Inter-company"
+CITIES = ("Mumbai", "Pune", "Bengaluru", "Delhi", "Hyderabad", "Rest of India")
+UNIT_CHOICES = [f"{c} - {k}" for c in CITIES for k in ("B2B", "B2C", "Agent", "Key Agent")] + [INTER_COMPANY]
+
+
+def party_units() -> dict:
+    """{client_key(party): business unit} for ledgers an admin has placed."""
+    rows = oe._fetch_all_pages(lambda a, b: oe._sb().schema("sales").from_("mis_party_units").select("party_key, business_unit")
+                               .order("party_key").range(a, b))
+    return {r["party_key"]: r["business_unit"] for r in rows}
+
+
+def set_party_unit(party: str, unit: str) -> dict:
+    party = " ".join(str(party or "").split())
+    if not party:
+        raise MisDataError("Name of the party is missing")
+    sb = oe._sb().schema("sales").from_("mis_party_units")
+    if not unit:
+        sb.delete().eq("party_key", client_key(party)).execute()
+        return {"party": party, "business_unit": None}
+    if unit not in UNIT_CHOICES:
+        raise MisDataError("That is not a business unit")
+    sb.upsert({"party_key": client_key(party), "party": party[:200], "business_unit": unit}, on_conflict="party_key").execute()
+    return {"party": party, "business_unit": unit}
+
+
+def unmatched_parties(limit: int = 60) -> dict:
+    """Saved Pending Bills whose party is neither an Order Desk client with a business unit nor placed by an admin:
+    their money is in no row of the MIS report. Largest first."""
+    sb = oe._sb()
+    clients = oe._fetch_all_pages(lambda a, b: sb.schema("sales").from_("clients").select("business_name, business_unit")
+                                  .not_.is_("business_unit", "null").order("id").range(a, b))
+    known = {client_key(c["business_name"]) for c in clients} | set(party_units())
+    bills = oe._fetch_all_pages(lambda a, b: sb.schema("sales").from_("pending_bills").select("party, pending").order("id").range(a, b))
+    agg = {}
+    for r in bills:
+        k = client_key(r["party"])
+        if k in known:
+            continue
+        x = agg.setdefault(k, {"party": r["party"], "pending": 0.0, "bills": 0})
+        x["pending"] = round(x["pending"] + float(r["pending"]), 2)
+        x["bills"] += 1
+    rows = sorted(agg.values(), key=lambda x: -abs(x["pending"]))
+    return {"total": round(sum(x["pending"] for x in rows), 2), "count": len(rows), "parties": rows[:limit], "choices": UNIT_CHOICES}

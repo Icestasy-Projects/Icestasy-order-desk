@@ -4190,7 +4190,7 @@ function _anShell() {
       <label class="an-sub">Compare with <select class="an-sel" id="anCompare"><option value="prev">Previous period</option><option value="yoy">Same period last year</option><option value="none">Nothing</option></select></label>
       <label class="an-sub">Step <select class="an-sel" id="anGrain"><option value="auto">Auto</option><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
       <span class="an-sp"></span>
-      ${CAN_MIS_REPORT ? '<button type="button" class="btn-option btn-sm" id="anMisReport">Download MIS report</button>' : ""}
+      ${CAN_MIS_REPORT ? '<input type="month" class="an-date" id="anMisMonth" title="Month of the MIS report (blank = this month)"> <button type="button" class="btn-option btn-sm" id="anMisReport">Download MIS report</button>' : ""}
       <button type="button" class="btn-option btn-sm" id="anExport">Download Excel</button>
     </div>
     <div class="an-sub" id="anRangeNote" style="margin:0 0 10px"></div>
@@ -4222,7 +4222,9 @@ function _anShell() {
       <div class="an-sub" id="anMisStatus" style="margin:4px 0 8px">Checking…</div>
       <div class="an-bar" style="margin:0"><input type="file" id="anMisFile" accept=".json" class="an-sel">
         <button type="button" class="btn-option btn-sm" id="anMisGo">Import file</button></div>
-      <div class="an-sub" id="anMisMsg" style="margin-top:8px"></div></div>
+      <div class="an-sub" id="anMisMsg" style="margin-top:8px"></div>
+      <div class="an-bar" style="margin:12px 0 0"><button type="button" class="btn-option btn-sm" id="anMisUnm">Show Pending Bills not in any row</button></div>
+      <div id="anMisUnmOut"></div></div>
     <div class="an-card" id="anTally"><div class="an-card-t">Tally reports</div>
       <div class="an-sub" style="margin:4px 0 8px">Choose the Tally files for a city together (Sales Register, Credit Note Register, Pending Bills), exactly as Tally exports them. They are cleaned and checked here, and the MIS is updated only if every total matches its report. Pending Bills replace the earlier ones for the same Tally company.</div>
       <div class="an-bar" style="margin:0"><input type="file" id="anTallyFile" accept=".xlsx,.xls" multiple class="an-sel">
@@ -4237,7 +4239,7 @@ function _anShell() {
     if (ev.target.id === "anHistGo") anImportHistory();
     if (ev.target.id === "anMisReport") {
       const b = ev.target; b.disabled = true; const old = b.textContent; b.textContent = "Preparing…";
-      fetch("/api/mis-report").then(async r => {
+      fetch("/api/mis-report" + (document.getElementById("anMisMonth").value ? "?month=" + document.getElementById("anMisMonth").value : "")).then(async r => {
         if (!r.ok) { let m = "Could not make the report"; try { m = (await r.json()).error || m; } catch (e) {} throw new Error(m); }
         const url = URL.createObjectURL(await r.blob()), a = document.createElement("a");
         a.href = url; a.download = (r.headers.get("Content-Disposition") || "").split("filename=")[1]?.replace(/"/g, "") || "MIS-report.xlsx";
@@ -4246,6 +4248,7 @@ function _anShell() {
     }
     if (ev.target.id === "anTallyCheck") anTallyReport();
     if (ev.target.id === "anMisGo") anImportMisData();
+    if (ev.target.id === "anMisUnm") anMisUnmatched();
   });
   root.addEventListener("change", ev => {
     const id = ev.target.id;
@@ -4284,6 +4287,28 @@ async function anMisStatus() {
     el.textContent = (d.days ? `Daily outstandings from ${_anDay(d.first)} to ${_anDay(d.last)} (${_anNum(d.days)} days), ${d.months} months of packaging, ${d.list_clients} listed clients.` : "No history loaded yet. Import the file made from the old outstandings and sales workbooks.")
       + (co ? ` Pending Bills held: ${co}.` : " No Pending Bills uploaded yet.");
   } catch (e) { el.textContent = "Could not check the MIS data."; }
+}
+
+async function anMisUnmatched() {
+  const out = document.getElementById("anMisUnmOut"); out.textContent = "Loading…";
+  try {
+    const d = await fetch("/api/admin/mis-data/unmatched").then(r => r.json());
+    if (!d.ok) throw new Error(d.error);
+    if (!d.count) { out.innerHTML = '<div class="an-sub" style="margin-top:8px">Every Pending Bills party is in a row.</div>'; return; }
+    const opts = `<option value="">Not placed</option>` + d.choices.map(c => `<option>${escapeHtml(c)}</option>`).join("");
+    out.innerHTML = `<div class="an-sub" style="margin:8px 0">${d.count} parties, ₹${_anNum(Math.round(d.total))} in no row. Largest ${d.parties.length}: pick where each one counts. "Inter-company" is for the company's own branches.</div>` +
+      d.parties.map((p, i) => `<div class="an-bar" style="margin:4px 0"><span class="an-sub" style="flex:1;min-width:0">${escapeHtml(p.party)} · ₹${_anNum(Math.round(p.pending))}</span>
+        <select class="an-sel anMisUnit" data-i="${i}">${opts}</select></div>`).join("");
+    out.querySelectorAll(".anMisUnit").forEach(sel => sel.addEventListener("change", async () => {
+      const p = d.parties[+sel.dataset.i];
+      try {
+        const r = await fetch("/api/admin/mis-data/party-unit", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({party: p.party, business_unit: sel.value})}).then(x => x.json());
+        if (!r.ok) throw new Error(r.error);
+        UI.toast("Saved", {type: "success"});
+      } catch (e) { UI.toast(String(e.message || e), {type: "error"}); }
+    }));
+  } catch (e) { out.textContent = "Could not load: " + (e.message || e); }
 }
 
 async function anImportMisData() {

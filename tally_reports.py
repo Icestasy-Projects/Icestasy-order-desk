@@ -169,7 +169,7 @@ def read_pending(rows) -> dict:
 def split_item(text: str) -> tuple:
     """'Dakkhan Sitaphal - Bulk' -> ('Dakkhan Sitaphal', '4L Bulk'). Odd spacing is tidied."""
     text = " ".join(str(text).split())
-    m = re.match(r"(.*?)\s+-\s+([^-]+)$", text)
+    m = re.match(r"(.*?)\s+-\s*([^-]+)$", text)            # "Flavour - Bulk" and the typo "Flavour -Bulk"
     flavour, pack = (m.group(1), m.group(2).strip()) if m else (text, "")
     return flavour, PACKS.get(pack.lower(), pack)
 
@@ -211,7 +211,12 @@ def sales_history_rows(report: dict, clients: list, outlets: dict | None = None,
         by_key.setdefault(norm(c["business_name"]), c)
     credit_file = report["kind"] == "credit"
     outlets = outlets or {}
-    canon = {flavour_key(n): n for n in (flavours or [])}
+    canon = {}
+    for n in (flavours or []):
+        # the list says "Amrood (Guava/Peru)", Tally and the old workbook say "Amrood": the short spelling is the one in use
+        short = re.sub(r"\s*\((?!FD\b|Frozen Dessert\b)[^)]*\)\s*$", "", n).strip() or n
+        canon[flavour_key(n)] = short
+        canon.setdefault(flavour_key(short), short)
     odd_items = {}
     rows, unmatched, several, problems = [], {}, {}, []
     cancelled = skipped = 0
@@ -246,6 +251,8 @@ def sales_history_rows(report: dict, clients: list, outlets: dict | None = None,
             if canon:
                 if flavour_key(flavour) in canon:
                     flavour = canon[flavour_key(flavour)]
+                elif re.search(r"\((?:FD|Frozen Dessert)\)\s*$", flavour, re.I):   # frozen-dessert lines are spelt (FD) in past sales
+                    flavour = re.sub(r"\(Frozen Dessert\)\s*$", "(FD)", flavour, flags=re.I)
                 else:
                     odd_items[flavour] = odd_items.get(flavour, 0) + 1
             rows.append(["l", inv_id, flavour, pack, "Icestasy", round(sign * l["qty"], 2), round(sign * l["value"], 2)])
