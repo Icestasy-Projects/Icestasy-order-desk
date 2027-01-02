@@ -108,7 +108,7 @@ def _amount(v) -> float:
 
 
 # The voucher series in front of Tally's number (BU12/26-27/1749 -> BU) says which Tally company a bill belongs to.
-SERIES_COMPANY = {"BU": "Bengaluru", "DEL": "Delhi", "HYD": "Hyderabad", "MU": "Maharashtra", "PU": "Maharashtra"}
+SERIES_COMPANY = {"BU": "Bengaluru", "DEL": "Delhi", "HYD": "Hyderabad", "MU": "Maharashtra", "PU": "Maharashtra", "IP": "Maharashtra"}
 
 
 def pending_company(bills: list) -> str:
@@ -131,20 +131,37 @@ def read_pending(rows) -> dict:
     period = next((_PERIOD.search(str(c)) for r in rows[:3] for c in r if c and _PERIOD.search(str(c))), None)
     if not period:
         raise ReportError("The period line is missing from the Pending Bills report")
-    parties, bills = [], []
+    parties, bills, grand = [], [], None
+    current = None
+    blank = lambda v: v in (None, "")
     hi = next((i for i, r in enumerate(rows[:10]) if str(r[0] or "").strip() == "Date"), 3)
     for r in rows[hi + 2:]:
         r = tuple(r) + (None,) * 7
-        if str(r[2] or "").strip() and r[0] is None and r[3] is None and r[4] is None:
-            parties.append({"name": str(r[2]).strip(), "pending": 0.0, "bills": 0})
-        elif isinstance(r[0], (datetime, date)) and parties:
+        if str(r[2] or "").strip() and blank(r[0]) and blank(r[3]) and blank(r[4]):
+            current = {"name": str(r[2]).strip(), "pending": 0.0, "bills": 0, "listed": 0.0, "subtotal": None}
+            parties.append(current)
+        elif isinstance(r[0], (datetime, date)) and current:
             amt = _amount(r[4])
-            parties[-1]["pending"] = round(parties[-1]["pending"] + amt, 2)
-            parties[-1]["bills"] += 1
-            bills.append({"party": parties[-1]["name"], "ref_no": str(r[1] or "").strip(), "date": r[0].date() if isinstance(r[0], datetime) else r[0],
+            current["listed"] = round(current["listed"] + amt, 2)
+            current["bills"] += 1
+            bills.append({"party": current["name"], "ref_no": str(r[1] or "").strip(), "date": r[0].date() if isinstance(r[0], datetime) else r[0],
                           "pending": round(amt, 2)})
+        elif blank(r[0]) and blank(r[1]) and blank(r[2]) and r[4] is not None:
+            # the party's own total (it can be lower than its listed bills: money received on account is not listed),
+            # or, after the last party, the report's Grand Total
+            if current:
+                current["subtotal"], current = round(_amount(r[4]), 2), None
+            else:
+                grand = round(_amount(r[4]), 2)
+    for p in parties:
+        p["pending"] = p["listed"] if p["subtotal"] is None else p["subtotal"]
+        if p["bills"] and abs(p["pending"] - p["listed"]) > 0.005:       # keep bill detail and make the party add up
+            bills.append({"party": p["name"], "ref_no": "On account", "date": None, "pending": round(p["pending"] - p["listed"], 2)})
+    parties = [p for p in parties if p["bills"]]
+    total = round(sum(p["pending"] for p in parties), 2)
     return {"kind": "pending", "company": pending_company(bills), "start": _day(period.group(1)), "end": _day(period.group(2)),
-            "parties": [p for p in parties if p["bills"]], "bills": bills, "grand_total": None}
+            "parties": parties, "bills": bills, "grand_total": grand,
+            "tie_out": None if grand is None else {"report": grand, "cleaned": total, "ok": abs(grand - total) < 1.0}}
 
 
 # ── cleaning ───────────────────────────────────────────────────────────────────────────────────────────────
