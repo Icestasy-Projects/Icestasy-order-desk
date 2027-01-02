@@ -87,3 +87,24 @@ def test_admin_import_route(rec):
     assert _post("admin", "/api/admin/mis-data/import", GOOD).get_json()["days"] == 2
     bad = _post("admin", "/api/admin/mis-data/import", {"os_daily": [{"day": "soon"}]})
     assert bad.status_code == 400 and "not a date" in bad.get_json()["error"]
+
+
+def test_set_party_unit_validates_and_clears(rec):
+    assert md.set_party_unit(" Walk  In ", "Mumbai - B2C") == {"party": "Walk In", "business_unit": "Mumbai - B2C"}
+    assert rec.calls[0][:2] == ("upsert", "mis_party_units")
+    with pytest.raises(md.MisDataError):
+        md.set_party_unit("Walk In", "Nowhere - Big")
+    with pytest.raises(md.MisDataError):
+        md.set_party_unit("  ", "Mumbai - B2C")
+    assert md.set_party_unit("Walk In", "")["business_unit"] is None and ("delete", "mis_party_units") in rec.calls
+
+
+def test_unmatched_parties_route_is_admin_only(monkeypatch):
+    monkeypatch.setattr(md, "unmatched_parties", lambda limit=60: {"total": 5.0, "count": 1, "parties": [], "choices": md.UNIT_CHOICES})
+    c = appmod.app.test_client()
+    with c.session_transaction() as s:
+        s.update({"user_id": 1, "role": "manager", "region": "", "login_at": 9e12, "revalidated_at": 9e12, "must_change_password": False})
+    assert c.get("/api/admin/mis-data/unmatched").status_code == 403
+    with c.session_transaction() as s:
+        s["role"] = "admin"
+    assert c.get("/api/admin/mis-data/unmatched").get_json()["count"] == 1

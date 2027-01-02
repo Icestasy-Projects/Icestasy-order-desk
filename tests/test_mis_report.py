@@ -40,7 +40,7 @@ def base(**kw):
         pkg_misc=25.0, os_daily=[{"day": "2026-12-14", "secondary": 777.0}, {"day": "2026-11-01", "secondary": 1.0}],
         lists={"freezer_scheme": ["Test Cafe", "Nobody"], "cloud_kitchen": ["Test Bistro"],
                "external_names": ["Test Distributor One", "Test Distributor Two", "Test Branches"]},
-        client_sales={"test cafe": 123.5})
+        client_sales={"test cafe": 123.5}, intercompany_sales=65.0, pending_as_on={"Testville": "2027-01-02"})
     a.update(kw)
     return a
 
@@ -77,12 +77,13 @@ def test_primary_secondary_and_external():
     ext = {e["name"]: e for e in rep["external"]}
     assert ext["Test Distributor One"]["to_ippl"] == 70 and ext["Test Distributor One"]["from_mkt"] == 12
     assert ext["Test Distributor Two"]["from_mkt"] == 23 and ext["Test Distributor Two"]["bad_debts"] == 7
-    assert ext["Test Branches"]["to_ippl"] == 20
+    assert ext["Test Branches"]["to_ippl"] == 65.0
 
 
 def test_unmatched_and_missing_data_are_said_not_hidden():
     rep = mr.compute(**base())
-    assert any("1 pending bills" in c for c in rep["checks"])
+    assert any("1 Pending Bills parties" in c and "Stranger Ltd ₹5" in c for c in rep["checks"])
+    assert any("as on 2027-01-02" in c for c in rep["checks"])
     assert any("Pune - Agent" in c for c in rep["checks"])
     none = mr.compute(**base(pending=[], pkg_misc=0.0))
     assert none["total"]["os"] is None and none["rows"][0]["days"] is None
@@ -115,7 +116,7 @@ def test_workbook_keeps_exact_amounts_with_indian_whole_rupee_format():
 
 @pytest.mark.parametrize("role,code", [("admin", 200), ("manager", 200), ("accounts", 403), ("mumbai_head", 403), ("salesperson", 403)])
 def test_download_roles(monkeypatch, role, code):
-    monkeypatch.setattr(mr, "generate", lambda: (io.BytesIO(b"x"), date(2026, 12, 14)))
+    monkeypatch.setattr(mr, "generate", lambda month=None: (io.BytesIO(b"x"), date(2026, 12, 14)))
     c = appmod.app.test_client()
     with c.session_transaction() as s:
         s.update({"user_id": 1, "role": role, "region": "", "login_at": 9e12, "revalidated_at": 9e12, "must_change_password": False})
@@ -123,3 +124,23 @@ def test_download_roles(monkeypatch, role, code):
     assert r.status_code == code
     if code == 200:
         assert "MIS-report-2026-12-14.xlsx" in r.headers["Content-Disposition"]
+
+
+def test_branch_companies_owe_money_is_shown_apart_and_not_in_any_row():
+    rep = mr.compute(**base(pending=[("Test Cafe", 600.0), ("Test Branch Co", 900.0)],
+                            party_bu={"test cafe": "Mumbai - B2B", "test branch co": "Inter-company"}))
+    assert rep["total"]["os"] == 600 and any("branch companies owe ₹900" in c for c in rep["checks"])
+
+
+def test_b2c_ledger_placed_by_admin_counts_in_the_b2c_row():
+    rep = mr.compute(**base(pending=[("Walk In", 44.0)], party_bu={"walk in": "Mumbai - B2C"}))
+    assert row(rep, "B2C Customers")["os"] == 44 and rep["checks"][0].startswith("1 Pending") is False
+
+
+def test_month_argument_is_validated(monkeypatch):
+    monkeypatch.setattr(mr, "generate", lambda month=None: (io.BytesIO(b"x"), date(2026, 12, 30)))
+    c = appmod.app.test_client()
+    with c.session_transaction() as s:
+        s.update({"user_id": 1, "role": "admin", "region": "", "login_at": 9e12, "revalidated_at": 9e12, "must_change_password": False})
+    assert c.get("/api/mis-report?month=2026-12").status_code == 200
+    assert c.get("/api/mis-report?month=soon").status_code == 400

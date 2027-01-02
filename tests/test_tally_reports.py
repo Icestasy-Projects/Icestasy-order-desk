@@ -295,3 +295,16 @@ def test_party_total_wins_over_listed_bills_and_grand_total_is_checked():
     bad = _pending_file([[None, "", "Test Cafe - North", None, None, None, ""], [D, "DEL12/26-27/1", "", 5, 5, D, "1"],
                          [None, "", "", 5, 5, None, ""], [None, "", "", 9, 9, "", ""]])
     assert bad["tie_out"]["ok"] is False and bad["company"] == "Delhi"
+
+
+def test_flavour_short_names_bulk_typo_and_frozen_dessert_spelling():
+    assert tr.split_item("Test Mango -Bulk") == ("Test Mango", "4L Bulk")
+    assert tr.split_item("Test-Chip Mango - Bulk") == ("Test-Chip Mango", "4L Bulk")
+    rep = {"kind": "sales", "company": "Test Foods", "start": D.date(), "end": D.date(), "grand_total": None, "filename": "x",
+           "vouchers": [{"date": D.date(), "party": "Test Cafe - North", "consignee": "", "type": "Sales", "no": "T1", "ref": "", "qty": 3, "value": 30.0,
+                         "gross": 31.0, "lines": [{"item": "Test Mango - Bulk", "qty": 1, "value": 10.0}, {"item": "Test Fudge (Frozen Dessert) - Bulk", "qty": 1, "value": 10.0},
+                                                   {"item": "Mystery Flavour - Bulk", "qty": 1, "value": 10.0}]}]}
+    res = tr.sales_history_rows(rep, CLIENTS, {}, 1, ["Test Mango (Guava/Peru)"])
+    flavours = [r[2] for r in res["rows"] if r[0] == "l"]
+    assert flavours == ["Test Mango", "Test Fudge (FD)", "Mystery Flavour"]
+    assert [o["name"] for o in res["odd_items"]] == ["Mystery Flavour"]

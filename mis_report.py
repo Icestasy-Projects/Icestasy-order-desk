@@ -16,6 +16,7 @@ import io
 from datetime import date, datetime, timedelta, timezone
 
 import order_engine as oe
+import mis_data
 import sales_history
 from insights import client_key, load_credit_notes, load_lines, load_orders
 from mis_sales import B2C_LABEL, STANDARD_ROWS, label_for_bu, working_days
@@ -23,7 +24,6 @@ from mis_sales import B2C_LABEL, STANDARD_ROWS, label_for_bu, working_days
 IST = timezone(timedelta(hours=5, minutes=30))
 ROW_LABELS = [l for l, _ in STANDARD_ROWS] + [B2C_LABEL]
 GROUPS = [("happy_cloud", "Happy Cloud"), ("signature", "Signature"), ("twelve", "12 Square")]
-ICESTASY_CITIES = ("Bengaluru", "Delhi", "Hyderabad")
 TREND_DAYS = 25
 DAYS_FACTOR = 1.05
 # Rows that feed the "Primary" O/s (the old sheet adds up its first seven rows and leaves out Key Distributors and B2C,
@@ -51,7 +51,8 @@ def _add(store: dict, label, key, amount):
 # ── pure computing ───────────────────────────────────────────────────────────────────────────────────────
 
 def compute(*, month: date, as_of: date, monthly: list, daily: list, products: list, pending: list, party_bu: dict,
-            inputs: dict, pkg_misc: float, os_daily: list, lists: dict, client_sales: dict, updated_at: datetime) -> dict:
+            inputs: dict, pkg_misc: float, os_daily: list, lists: dict, client_sales: dict, updated_at: datetime,
+            intercompany_sales: float = 0.0, pending_as_on: dict | None = None) -> dict:
     """monthly: [(month, business_unit, net)], daily: [(day, business_unit, net)], products: [(month, bu, group, amount)],
     pending: [(party, amount)], party_bu: {client_key: business_unit}, client_sales: {client_key: month net},
     os_daily: [{day, primary, secondary}], lists: {list_name: [client names]}."""
@@ -77,12 +78,16 @@ def compute(*, month: date, as_of: date, monthly: list, daily: list, products: l
     prev3 = prev3[1:]
 
     # outstanding by business unit
-    os_by_bu, unmatched = {}, {"count": 0, "amount": 0.0}
+    os_by_bu, unmatched, inter_os = {}, {"count": 0, "amount": 0.0, "parties": {}}, 0.0
     for party, amt in pending:
         bu = party_bu.get(client_key(party))
+        if bu == "Inter-company":                # the company's own branch companies: shown apart, in no row
+            inter_os += amt
+            continue
         if not bu:
             unmatched["count"] += 1
             unmatched["amount"] += amt
+            unmatched["parties"][party] = unmatched["parties"].get(party, 0.0) + amt
             continue
         os_by_bu[bu] = os_by_bu.get(bu, 0.0) + amt
     os_label = {}
@@ -119,13 +124,12 @@ def compute(*, month: date, as_of: date, monthly: list, daily: list, products: l
     inp = lambda k: float(inputs.get(k, 0) or 0)
     pune_agent_os = os_by_bu.get("Pune - Agent", 0.0) if has_os else None
     bengaluru_agent_os = os_by_bu.get("Bengaluru - Agent", 0.0) if has_os else None
-    icestasy_to = sum(net for d, bu, net in daily if bu and bu.split(" - ")[0] in ICESTASY_CITIES and month_start(d) == month)
     names = (lists.get("external_names") or []) + ["", "", ""]
     external = [
         {"name": names[0], "to_ippl": pune_agent_os, "from_mkt": inp("pune_distributor_market_b2b") + inp("pune_distributor_market_b2c"), "bad_debts": None},
         {"name": names[1], "to_ippl": bengaluru_agent_os, "from_mkt": inp("bengaluru_distributor_market_b2b") + inp("bengaluru_distributor_market_b2c"),
          "bad_debts": inp("bengaluru_distributor_bad_debts") or None},
-        {"name": names[2], "to_ippl": icestasy_to, "from_mkt": None, "bad_debts": None},
+        {"name": names[2], "to_ippl": intercompany_sales, "from_mkt": None, "bad_debts": None},
     ]
     avg_total = avg3_all * DAYS_FACTOR
     b2c_row = rows[-1]
@@ -175,7 +179,13 @@ def compute(*, month: date, as_of: date, monthly: list, daily: list, products: l
     if not has_os:
         checks.append("No Pending Bills have been uploaded yet, so O/s and Days are blank.")
     if unmatched["count"]:
-        checks.append(f"{unmatched['count']} pending bills (₹{unmatched['amount']:,.2f}) belong to parties that are not Order Desk clients with a business unit, so they are in no row.")
+        top = sorted(unmatched["parties"].items(), key=lambda kv: -abs(kv[1]))
+        checks.append(f"{len(top)} Pending Bills parties (₹{unmatched['amount']:,.2f}) are not Order Desk clients with a business unit, so they are in no row. "
+                      "Place them in MIS → Analysis → MIS report data. Largest: " + "; ".join(f"{n} ₹{v:,.0f}" for n, v in top[:25]))
+    if inter_os:
+        checks.append(f"The company's own branch companies owe ₹{inter_os:,.2f} in Pending Bills. It is in no row (the old sheet left it out too).")
+    for company, d in sorted((pending_as_on or {}).items()):
+        checks.append(f"Pending Bills for {company} are as on {d}. O/s always uses the latest upload, whichever month is shown.")
     for lab, v in sorted(other_sales.items()):
         if v.get(month):
             checks.append(f"Sales this month in \"{lab}\" (₹{v[month]:,.2f}) are not a row of this report and are left out of the total.")
@@ -206,6 +216,8 @@ def _d(v):
 def gather(as_of: date) -> dict:
     """Everything `compute` needs, from the database. History (up to its last day) plus Order Desk's own orders after it."""
     month = month_start(as_of)
+    units = mis_data.party_units()
+    inter_keys = {k for k, u in units.items() if u == mis_data.INTER_COMPANY}
     cutoff = sales_history.history_through()
     trend_from = min(month, as_of - timedelta(days=TREND_DAYS - 1))
     hist_monthly = [(_d(r["month"]), r["business_unit"], float(r["net"])) for r in _pages("v_history_net_monthly", "month, business_unit, net", order="month")]
@@ -213,10 +225,14 @@ def gather(as_of: date) -> dict:
                   _pages("v_history_net_daily", "day, business_unit, net", lambda x: x.gte("day", trend_from.isoformat()), order="day")]
     hist_prod = [(_d(r["month"]), r["business_unit"], r["grp"], float(r["amount"])) for r in
                  _pages("v_history_product_monthly", "month, business_unit, grp, amount", order="month")]
-    monthly, daily, products = list(hist_monthly), list(hist_daily), list(hist_prod)
-    client_net = {}
-    for r in _pages("history_invoices", "invoice_date, client_name, billed_by, pre_gst",
+    daily = list(hist_daily)
+    monthly = [x for x in hist_monthly if x[0] <= month]             # a past month is shown as it stood: nothing after it
+    products = [x for x in hist_prod if x[0] <= month]
+    client_net, inter_sales = {}, 0.0
+    for r in _pages("history_invoices", "invoice_date, client_name, billing_party, billed_by, pre_gst, is_credit",
                     lambda x: x.gte("invoice_date", month.isoformat()).lte("invoice_date", as_of.isoformat()), order="id"):
+        if client_key(r.get("billing_party")) in inter_keys:           # invoices raised to the company's own branches
+            inter_sales += float(r["pre_gst"])
         b = (r.get("billed_by") or "").lower()
         if b.startswith("icestasy") or b.startswith("credit note"):
             k = client_key(r.get("client_name"))
@@ -256,7 +272,12 @@ def gather(as_of: date) -> dict:
         products += [(m, bu, g, v) for (m, bu, g), v in pm.items()]
     clients = _pages("clients", "business_name, business_unit", lambda x: x.not_.is_("business_unit", "null"), order="id")
     party_bu = {client_key(c["business_name"]): c["business_unit"] for c in clients}
-    pending = [(r["party"], float(r["pending"])) for r in _pages("pending_bills", "party, pending")]
+    party_bu.update(units)                                                   # an admin's placement wins
+    pend_rows = _pages("pending_bills", "party, pending, company, as_on")
+    pending = [(r["party"], float(r["pending"])) for r in pend_rows]
+    pending_as_on = {}
+    for r in pend_rows:
+        pending_as_on[r["company"]] = max(pending_as_on.get(r["company"], ""), r["as_on"])
     inputs = {r["key"]: float(r["amount"]) for r in _pages("mis_inputs", "key, amount", order="key")}
     pk = _pages("mis_pkg_misc", "month, pkg, misc", lambda x: x.eq("month", month.isoformat()), order="month")
     lists = {}
@@ -267,7 +288,8 @@ def gather(as_of: date) -> dict:
                                 lambda x: x.gte("day", (as_of - timedelta(days=TREND_DAYS)).isoformat()), order="day")]
     return {"month": month, "as_of": as_of, "monthly": monthly, "daily": daily, "products": products, "pending": pending,
             "party_bu": party_bu, "inputs": inputs, "pkg_misc": float(pk[0]["pkg"] + pk[0]["misc"]) if pk else 0.0,
-            "os_daily": os_daily, "lists": lists, "client_sales": client_net}
+            "os_daily": os_daily, "lists": lists, "client_sales": client_net,
+            "intercompany_sales": round(inter_sales, 2), "pending_as_on": pending_as_on}
 
 
 def last_data_day(today: date) -> date:
@@ -283,9 +305,16 @@ def last_data_day(today: date) -> date:
     return best or today
 
 
-def generate(as_of: date | None = None) -> tuple:
+def generate(month: date | None = None) -> tuple:
+    """The report for `month` (its first day; default the current month) as of the last day that has sales."""
     now = datetime.now(IST)
-    as_of = as_of or last_data_day(now.date())
+    if month is None:
+        as_of = last_data_day(now.date())
+    else:
+        end = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+        as_of = last_data_day(min(end, now.date()))
+        if month_start(as_of) != month_start(month):
+            as_of = min(end, now.date())                                    # a month with no sales yet
     data = gather(as_of)
     rep = compute(updated_at=now, **data)
     return build_workbook(rep), as_of
@@ -490,7 +519,7 @@ def build_workbook(rep: dict) -> io.BytesIO:
         "Days = O/s x 30 / (average sales of the last three completed months x 1.05).",
         "O/s comes from the latest Pending Bills uploaded for each Tally company, matched to clients by name.",
         "Primary Total O/s = the first seven rows + To IPPL of the two old distributors + B2C. Secondary Total O/s = Total + the old distributors' market B2B outstandings. (As in the old sheet.)",
-        "The third External Outstandings row (the company's own branches) = this month's net sales of the Bengaluru, Delhi and Hyderabad units. The old sheet summed sales billed by the three branch companies; Order Desk does not keep the billing company, so please check this figure once.",
+        "The third External Outstandings row = this month's invoices raised to the company's own branch companies (ledgers placed as Inter-company in MIS report data). Months loaded from the old workbook do not carry those invoices, so earlier months show 0 there.",
         "Freezer Scheme and Cloud Kitchen amounts = each listed client's net sales this month (matched by name).",
         "Sales Trend = daily net sales of the last 25 days. Outstandings Trend = the stored daily secondary outstanding.",
     ] + rep["checks"]
