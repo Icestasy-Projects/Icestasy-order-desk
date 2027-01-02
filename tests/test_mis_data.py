@@ -31,7 +31,13 @@ class Rec:
     def upsert(self, rows, on_conflict=None): self.calls.append(("upsert", self.t, len(rows))); return self
     def insert(self, rows): self.calls.append(("insert", self.t, len(rows))); return self
     def delete(self): self.calls.append(("delete", self.t)); return self
+    def select(self, *_): self.calls.append(("select", self.t)); return self
     def eq(self, *_): return self
+    def gt(self, *_): return self
+    def gte(self, *_): return self
+    def lt(self, *_): return self
+    def limit(self, *_): return self
+    data = []
     def execute(self): return self
 
 
@@ -67,7 +73,7 @@ def test_import_replaces_lists_as_a_whole_and_upserts_the_rest(rec):
 def test_pending_bills_replace_only_that_company(rec):
     out = md.save_pending("Bengaluru", [{"party": "Test Cafe", "ref_no": "BU12/26-27/1", "date": date(2026, 12, 2), "pending": 90.0}], date(2026, 12, 30))
     assert out == {"bills": 1, "company": "Bengaluru"}
-    assert rec.calls[0] == ("delete", "pending_bills") and rec.calls[1] == ("insert", "pending_bills", 1)
+    assert ("delete", "pending_bills") in rec.calls and rec.calls[-1] == ("insert", "pending_bills", 1)
 
 
 def _post(role, url, body=None):
@@ -108,3 +114,10 @@ def test_unmatched_parties_route_is_admin_only(monkeypatch):
     with c.session_transaction() as s:
         s["role"] = "admin"
     assert c.get("/api/admin/mis-data/unmatched").get_json()["count"] == 1
+
+
+def test_a_later_snapshot_of_the_same_month_is_kept(rec):
+    rec.data = [{"id": 1}]
+    out = md.save_pending("Testville", [{"party": "Test Cafe", "ref_no": "T1", "date": date(2026, 12, 2), "pending": 90.0}], date(2026, 12, 20))
+    assert out["bills"] == 0 and "later snapshot" in out["skipped"]
+    assert ("delete", "pending_bills") not in rec.calls and not any(c[0] == "insert" for c in rec.calls)

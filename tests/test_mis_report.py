@@ -144,3 +144,11 @@ def test_month_argument_is_validated(monkeypatch):
         s.update({"user_id": 1, "role": "admin", "region": "", "login_at": 9e12, "revalidated_at": 9e12, "must_change_password": False})
     assert c.get("/api/mis-report?month=2026-12").status_code == 200
     assert c.get("/api/mis-report?month=soon").status_code == 400
+
+
+def test_past_month_says_which_snapshot_it_used_and_missing_ones():
+    rep = mr.compute(**base(pending_as_on={"Testville": "2026-11-30"}, no_snapshot=["Otherville"]))
+    assert any("as on 2026-11-30 (no snapshot was saved in December 2026" in c for c in rep["checks"])
+    assert any("No Pending Bills snapshot of Otherville" in c for c in rep["checks"])
+    same = mr.compute(**base(pending_as_on={"Testville": "2026-12-31"}))
+    assert any(c == "Pending Bills for Testville are as on 2026-12-31." for c in same["checks"])

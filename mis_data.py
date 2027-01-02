@@ -5,7 +5,7 @@ Everything here is for reports only: nothing reaches orders, payments, stock or 
 come from `scripts/convert_mis_workbooks.py` through the admin "MIS data" card; Pending Bills come from the Tally
 reports card. See migrations/add_mis_report_data.sql.
 """
-from datetime import date
+from datetime import date, timedelta
 
 from insights import client_key
 
@@ -97,10 +97,10 @@ def status() -> dict:
     s = lambda name: sb.schema("sales").from_(name)
     days = s("mis_outstanding_daily").select("day", count="exact").order("day", desc=True).limit(1).execute()
     first = s("mis_outstanding_daily").select("day").order("day").limit(1).execute().data
-    bills = s("pending_bills").select("company, as_on").execute().data or []
+    snaps = oe._fetch_all_pages(lambda x, y: s("v_pending_snapshots").select("company, as_on").order("as_on").range(x, y))
     by_company = {}
-    for b in bills:
-        by_company[b["company"]] = b["as_on"]
+    for b in snaps:                      # the latest snapshot of each company
+        by_company[b["company"]] = max(b["as_on"], by_company.get(b["company"], ""))
     return {"days": days.count or 0, "first": first[0]["day"] if first else None,
             "last": days.data[0]["day"] if days.data else None,
             "months": s("mis_pkg_misc").select("month", count="exact").limit(1).execute().count or 0,
@@ -110,14 +110,22 @@ def status() -> dict:
 
 
 def save_pending(company: str, bills: list, as_on: date) -> dict:
-    """Replace the stored Pending Bills of one Tally company with this snapshot."""
+    """Save a Pending Bills snapshot. A company keeps one snapshot per calendar month, the latest: this replaces the
+    company's earlier snapshots of the same month (and is not saved at all if a later one of that month is already
+    there). Other months stay as they were, so each month keeps its own month-end balances."""
     sb = oe._sb()
-    sb.schema("sales").from_("pending_bills").delete().eq("company", company).execute()
+    first = as_on.replace(day=1)
+    nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    t = lambda: sb.schema("sales").from_("pending_bills")
+    later = t().select("id").eq("company", company).gt("as_on", as_on.isoformat()).lt("as_on", nxt.isoformat()).limit(1).execute().data
+    if later:
+        return {"bills": 0, "company": company, "skipped": "A later snapshot of this month is already saved"}
+    t().delete().eq("company", company).gte("as_on", first.isoformat()).lt("as_on", nxt.isoformat()).execute()
     rows = [{"company": company, "party": b["party"][:200], "ref_no": (b.get("ref_no") or "")[:80] or None,
              "bill_date": b["date"].isoformat() if b.get("date") else None, "pending": b["pending"], "as_on": as_on.isoformat()}
             for b in bills]
     for i in range(0, len(rows), 500):
-        sb.schema("sales").from_("pending_bills").insert(rows[i:i + 500]).execute()
+        t().insert(rows[i:i + 500]).execute()
     return {"bills": len(rows), "company": company}
 
 
@@ -156,7 +164,7 @@ def unmatched_parties(limit: int = 60) -> dict:
     clients = oe._fetch_all_pages(lambda a, b: sb.schema("sales").from_("clients").select("business_name, business_unit")
                                   .not_.is_("business_unit", "null").order("id").range(a, b))
     known = {client_key(c["business_name"]) for c in clients} | set(party_units())
-    bills = oe._fetch_all_pages(lambda a, b: sb.schema("sales").from_("pending_bills").select("party, pending").order("id").range(a, b))
+    bills = latest_pending()
     agg = {}
     for r in bills:
         k = client_key(r["party"])
@@ -167,3 +175,17 @@ def unmatched_parties(limit: int = 60) -> dict:
         x["bills"] += 1
     rows = sorted(agg.values(), key=lambda x: -abs(x["pending"]))
     return {"total": round(sum(x["pending"] for x in rows), 2), "count": len(rows), "parties": rows[:limit], "choices": UNIT_CHOICES}
+
+
+def latest_pending() -> list:
+    """[{party, pending}] of the latest snapshot of each Tally company."""
+    sb = oe._sb()
+    snaps = oe._fetch_all_pages(lambda a, b: sb.schema("sales").from_("v_pending_snapshots").select("company, as_on").order("as_on").range(a, b))
+    latest = {}
+    for s in snaps:
+        latest[s["company"]] = max(s["as_on"], latest.get(s["company"], ""))
+    out = []
+    for company, as_on in latest.items():
+        out += oe._fetch_all_pages(lambda a, b, c=company, d=as_on: sb.schema("sales").from_("pending_bills").select("party, pending")
+                                   .eq("company", c).eq("as_on", d).order("id").range(a, b))
+    return out

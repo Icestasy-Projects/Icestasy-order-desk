@@ -52,7 +52,7 @@ def _add(store: dict, label, key, amount):
 
 def compute(*, month: date, as_of: date, monthly: list, daily: list, products: list, pending: list, party_bu: dict,
             inputs: dict, pkg_misc: float, os_daily: list, lists: dict, client_sales: dict, updated_at: datetime,
-            intercompany_sales: float = 0.0, pending_as_on: dict | None = None) -> dict:
+            intercompany_sales: float = 0.0, pending_as_on: dict | None = None, no_snapshot: list | None = None) -> dict:
     """monthly: [(month, business_unit, net)], daily: [(day, business_unit, net)], products: [(month, bu, group, amount)],
     pending: [(party, amount)], party_bu: {client_key: business_unit}, client_sales: {client_key: month net},
     os_daily: [{day, primary, secondary}], lists: {list_name: [client names]}."""
@@ -185,7 +185,11 @@ def compute(*, month: date, as_of: date, monthly: list, daily: list, products: l
     if inter_os:
         checks.append(f"The company's own branch companies owe ₹{inter_os:,.2f} in Pending Bills. It is in no row (the old sheet left it out too).")
     for company, d in sorted((pending_as_on or {}).items()):
-        checks.append(f"Pending Bills for {company} are as on {d}. O/s always uses the latest upload, whichever month is shown.")
+        same_month = d[:7] == month.isoformat()[:7]
+        checks.append(f"Pending Bills for {company} are as on {d}" + ("" if same_month else
+                      f" (no snapshot was saved in {month.strftime('%B %Y')}, so the nearest earlier one is used)") + ".")
+    for company in no_snapshot or []:
+        checks.append(f"No Pending Bills snapshot of {company} exists on or before {month.strftime('%B %Y')}, so its clients have no O/s here.")
     for lab, v in sorted(other_sales.items()):
         if v.get(month):
             checks.append(f"Sales this month in \"{lab}\" (₹{v[month]:,.2f}) are not a row of this report and are left out of the total.")
@@ -273,11 +277,20 @@ def gather(as_of: date) -> dict:
     clients = _pages("clients", "business_name, business_unit", lambda x: x.not_.is_("business_unit", "null"), order="id")
     party_bu = {client_key(c["business_name"]): c["business_unit"] for c in clients}
     party_bu.update(units)                                                   # an admin's placement wins
-    pend_rows = _pages("pending_bills", "party, pending, company, as_on")
-    pending = [(r["party"], float(r["pending"])) for r in pend_rows]
-    pending_as_on = {}
-    for r in pend_rows:
-        pending_as_on[r["company"]] = max(pending_as_on.get(r["company"], ""), r["as_on"])
+    # each Tally company's snapshot as on the end of the month shown (or the latest before it)
+    end = month.replace(day=calendar.monthrange(month.year, month.month)[1]).isoformat()
+    snaps = _pages("v_pending_snapshots", "company, as_on", order="as_on")
+    pending_as_on, after_only = {}, set()
+    for sn in snaps:
+        if sn["as_on"] <= end:
+            pending_as_on[sn["company"]] = max(sn["as_on"], pending_as_on.get(sn["company"], ""))
+        else:
+            after_only.add(sn["company"])
+    pending = []
+    for company, as_on in pending_as_on.items():
+        pending += [(x["party"], float(x["pending"])) for x in
+                    _pages("pending_bills", "party, pending", lambda q, c=company, d=as_on: q.eq("company", c).eq("as_on", d))]
+    missing_months = sorted(after_only - set(pending_as_on))
     inputs = {r["key"]: float(r["amount"]) for r in _pages("mis_inputs", "key, amount", order="key")}
     pk = _pages("mis_pkg_misc", "month, pkg, misc", lambda x: x.eq("month", month.isoformat()), order="month")
     lists = {}
@@ -289,7 +302,8 @@ def gather(as_of: date) -> dict:
     return {"month": month, "as_of": as_of, "monthly": monthly, "daily": daily, "products": products, "pending": pending,
             "party_bu": party_bu, "inputs": inputs, "pkg_misc": float(pk[0]["pkg"] + pk[0]["misc"]) if pk else 0.0,
             "os_daily": os_daily, "lists": lists, "client_sales": client_net,
-            "intercompany_sales": round(inter_sales, 2), "pending_as_on": pending_as_on}
+            "intercompany_sales": round(inter_sales, 2), "pending_as_on": pending_as_on,
+            "no_snapshot": missing_months}
 
 
 def last_data_day(today: date) -> date:
