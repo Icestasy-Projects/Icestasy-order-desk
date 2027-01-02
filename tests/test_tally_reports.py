@@ -115,7 +115,7 @@ def test_pending_bills_match_clients_by_name():
     ws.append([D, "BU12/26-27/1", "", 900, 900, D, "3"])
     ws.append([D, "BU12/26-27/9", "", "100.00 Dr", "100.00 Dr", D, "3"])
     ws.append([D, "BU12/26-27/10", "", "25.00 Cr", "25.00 Cr", D, "3"])
-    ws.append([None, "", "", 1000, 1000, None, ""])
+    ws.append([None, "", "", 1000, 975, None, ""])
     ws.append([None, "", "Nobody Ltd", None, None, None, ""])
     ws.append([D, "BU12/26-27/7", "", 50, 50, D, "1"])
     buf = io.BytesIO()
@@ -261,3 +261,37 @@ def test_pending_file_is_saved_per_company_on_commit(monkeypatch):
     wb.save(buf)
     d = _upload("admin", buf.getvalue(), commit=True).get_json()
     assert d["committed"] and d["company"] == "Delhi" and saved == [("Delhi", 1, datetime(2026, 12, 30).date())]
+
+
+def _pending_file(rows):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Group :", "Sundry Debtors", None, "1-Apr-26 to 24-Mar-27"])
+    ws.append(["Details of:", "Pending Bills"])
+    ws.append([""])
+    ws.append(["Date", "Ref. No.", "Party's Name", "Opening", "Pending", "Due on", "Overdue"])
+    ws.append(["", "", "", "Amount", "Amount", "", "by days"])
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return tr.read_report(buf.getvalue())
+
+
+def test_party_total_wins_over_listed_bills_and_grand_total_is_checked():
+    r = _pending_file([
+        [None, "", "Test Cafe - North", None, None, None, ""],
+        [D, "MU12/26-27/1", "", 500, 500, D, "3"],
+        [D, "IP12/26-27/2", "", 300, 300, D, "3"],
+        [None, "", "", 800, 700, None, ""],                      # 100 was paid on account and is not listed
+        [None, "", "Test Bistro", None, None, None, ""],
+        [D, "MU12/26-27/3", "", 200, 200, D, "3"],
+        [None, "", "", 200, 200, None, ""],
+        [None, "", "", 1000, 900, "", ""],                       # the report's Grand Total
+    ])
+    assert [(p["name"], p["pending"]) for p in r["parties"]] == [("Test Cafe - North", 700.0), ("Test Bistro", 200.0)]
+    assert sum(b["pending"] for b in r["bills"]) == 900.0 and r["bills"][-1]["ref_no"] == "On account"
+    assert r["company"] == "Maharashtra" and r["tie_out"] == {"report": 900.0, "cleaned": 900.0, "ok": True}
+    bad = _pending_file([[None, "", "Test Cafe - North", None, None, None, ""], [D, "DEL12/26-27/1", "", 5, 5, D, "1"],
+                         [None, "", "", 5, 5, None, ""], [None, "", "", 9, 9, "", ""]])
+    assert bad["tie_out"]["ok"] is False and bad["company"] == "Delhi"

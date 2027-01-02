@@ -2,7 +2,7 @@ import hmac
 import json
 import os
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, wraps
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for, send_file
 
@@ -1307,12 +1307,15 @@ def api_tally_report():
             sb.schema("sales").from_("clients").select("id, business_name, business_unit").order("id").range(a, b)))
         if report["kind"] == "pending":
             res = tr.opening_rows(report, clients)
-            out = {"ok": True, "kind": "pending", "company": report["company"], "period": [report["start"].isoformat(), report["end"].isoformat()],
+            # Tally may be asked for a period that ends after today (a report to the end of the year): the bills are as on today
+            as_on = min(report["end"], datetime.now(timezone(timedelta(hours=5, minutes=30))).date())
+            out = {"ok": True, "kind": "pending", "company": report["company"], "period": [report["start"].isoformat(), as_on.isoformat()],
                    "parties": len(report["parties"]), "matched": len(res["rows"]), "total": res["total"],
-                   "unmatched": res["unmatched"], "as_on_suggested": res["as_on_suggested"], "committed": False}
+                   "unmatched": res["unmatched"], "as_on_suggested": res["as_on_suggested"], "committed": False,
+                   "tie_out": report.get("tie_out")}
             if request.form.get("commit") == "1":
                 import mis_data
-                out["load"] = mis_data.save_pending(report["company"], report["bills"], report["end"])
+                out["load"] = mis_data.save_pending(report["company"], report["bills"], as_on)
                 out["committed"] = True
             return jsonify(out)
         names = sorted({v["party"] for v in report["vouchers"] if v["party"]})
